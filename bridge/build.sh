@@ -13,8 +13,8 @@ mkdir -p "$MACOS_DIR"
 swiftc -O -swift-version 5 \
   -framework AppKit \
   -framework CoreMotion \
+  -framework CryptoKit \
   -framework Foundation \
-  -framework Network \
   "$SCRIPT_DIR/AirPodsBridge.swift" \
   -o "$MACOS_DIR/AirPodsLabBridge"
 

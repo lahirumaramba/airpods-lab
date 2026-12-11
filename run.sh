@@ -18,7 +18,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exec python3 -m http.server "$WEB_PORT" --directory "$ROOT_DIR"
 fi
 
-# 1. Build native Swift macOS bridge app (~2s, zero external dependencies)
+# 1. Stop any running bridge, then build native Swift macOS bridge app (~2s, zero external dependencies)
+pkill -x AirPodsLabBridge 2>/dev/null || true
 bash "$ROOT_DIR/bridge/build.sh"
 
 # 2. Start lightweight local HTTP server for the hub and all apps

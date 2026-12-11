@@ -1,7 +1,8 @@
 import AppKit
 import CoreMotion
+import CryptoKit
+import Darwin
 import Foundation
-import Network
 
 // MARK: - Telemetry Payloads
 
@@ -50,144 +51,310 @@ struct ClientCommand: Decodable {
     let type: String
 }
 
-// MARK: - WebSocket Broadcast Server (Pure Network.framework)
+// MARK: - Pure RFC 6455 Loopback WebSocket Server (127.0.0.1, Zero Dependencies)
 
 final class LocalWebSocketServer {
     private let port: UInt16
-    private let queue = DispatchQueue(label: "com.airpods3d.ws", qos: .userInteractive)
-    private var listener: NWListener?
-    private var readyConnections: [ObjectIdentifier: NWConnection] = [:]
-    private var allConnections: [ObjectIdentifier: NWConnection] = [:]
+    private let acceptQueue = DispatchQueue(label: "com.airpodslab.ws.accept", qos: .utility)
+    private let writeQueue = DispatchQueue(label: "com.airpodslab.ws.write", qos: .userInteractive)
+    private var serverFD: Int32 = -1
+    private var clientFDs: Set<Int32> = []
+    private var isStopped = false
 
     var onClientCountChanged: ((Int) -> Void)?
     var onCommandReceived: ((String) -> Void)?
+    var onServerStatusChanged: ((String) -> Void)?
 
     init(port: UInt16 = 8765) {
         self.port = port
     }
 
     func start() throws {
-        let parameters = NWParameters.tcp
-        parameters.allowLocalEndpointReuse = true
-
-        let wsOptions = NWProtocolWebSocket.Options()
-        wsOptions.autoReplyPing = true
-        parameters.defaultProtocolStack.applicationProtocols.insert(wsOptions, at: 0)
-
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-            throw NSError(domain: "AirPods3DBridge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port \(port)"])
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            throw NSError(domain: "AirPodsLabBridge", code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "socket() failed: \(errno)"])
         }
 
-        let listener = try NWListener(using: parameters, on: nwPort)
-        self.listener = listener
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &yes, socklen_t(MemoryLayout<Int32>.size))
 
-        listener.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            switch state {
-            case .ready:
-                print("[WS] Listening on ws://127.0.0.1:\(self.port)")
-            case .failed(let error):
-                print("[WS] Listener failed: \(error)")
-            default:
-                break
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                Darwin.bind(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.handleNewConnection(connection)
+        guard bindResult == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw NSError(domain: "AirPodsLabBridge", code: Int(err), userInfo: [NSLocalizedDescriptionKey: "bind(127.0.0.1:\(port)) failed: errno \(err)"])
         }
 
-        listener.start(queue: queue)
+        guard Darwin.listen(fd, 16) == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw NSError(domain: "AirPodsLabBridge", code: Int(err), userInfo: [NSLocalizedDescriptionKey: "listen() failed: errno \(err)"])
+        }
+
+        self.serverFD = fd
+        self.isStopped = false
+        print("[WS] Listening on ws://127.0.0.1:\(port)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.onServerStatusChanged?("ws://127.0.0.1:\(self.port)")
+        }
+
+        acceptQueue.async { [weak self] in
+            self?.acceptLoop()
+        }
     }
 
     func stop() {
-        queue.async { [weak self] in
+        isStopped = true
+        if serverFD >= 0 {
+            Darwin.shutdown(serverFD, SHUT_RDWR)
+            Darwin.close(serverFD)
+            serverFD = -1
+        }
+        writeQueue.async { [weak self] in
             guard let self else { return }
-            for conn in self.allConnections.values {
-                conn.cancel()
+            for fd in self.clientFDs {
+                Darwin.shutdown(fd, SHUT_RDWR)
+                Darwin.close(fd)
             }
-            self.allConnections.removeAll()
-            self.readyConnections.removeAll()
-            self.listener?.cancel()
-            self.listener = nil
+            self.clientFDs.removeAll()
         }
     }
 
-    func broadcast(_ data: Data) {
-        queue.async { [weak self] in
-            guard let self, !self.readyConnections.isEmpty else { return }
-            let metadata = NWProtocolWebSocket.Metadata(opcode: .text)
-            let context = NWConnection.ContentContext(identifier: "airpods-frame", metadata: [metadata])
-            for (id, conn) in self.readyConnections {
-                conn.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self] error in
-                    if error != nil {
-                        self?.removeConnection(id: id)
-                    }
-                })
+    func broadcast(_ payload: Data) {
+        let frame = Self.makeFrame(opcode: 0x1, payload: payload)
+        writeQueue.async { [weak self] in
+            guard let self, !self.clientFDs.isEmpty else { return }
+            var dead: [Int32] = []
+            for fd in self.clientFDs {
+                if !Self.writeAll(fd: fd, data: frame) {
+                    dead.append(fd)
+                }
+            }
+            if !dead.isEmpty {
+                for fd in dead {
+                    self.clientFDs.remove(fd)
+                    Darwin.close(fd)
+                }
+                self.notifyClientCountLocked()
             }
         }
     }
 
-    func clientCount(completion: @escaping (Int) -> Void) {
-        queue.async { [weak self] in
-            completion(self?.readyConnections.count ?? 0)
+    // MARK: Accept & Handshake
+
+    private func acceptLoop() {
+        while !isStopped && serverFD >= 0 {
+            var clientAddr = sockaddr_in()
+            var clientLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let clientFD = withUnsafeMutablePointer(to: &clientAddr) { ptr in
+                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                    Darwin.accept(serverFD, sockPtr, &clientLen)
+                }
+            }
+            if clientFD < 0 {
+                if isStopped { break }
+                continue
+            }
+
+            var yes: Int32 = 1
+            setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
+            setsockopt(clientFD, IPPROTO_TCP, TCP_NODELAY, &yes, socklen_t(MemoryLayout<Int32>.size))
+
+            DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+                self?.handleClient(fd: clientFD)
+            }
         }
     }
 
-    private func handleNewConnection(_ connection: NWConnection) {
-        let id = ObjectIdentifier(connection)
-        allConnections[id] = connection
+    private func handleClient(fd: Int32) {
+        guard performHandshake(fd: fd) else {
+            Darwin.close(fd)
+            return
+        }
 
-        connection.stateUpdateHandler = { [weak self] state in
+        writeQueue.async { [weak self] in
             guard let self else { return }
-            switch state {
-            case .ready:
-                self.readyConnections[id] = connection
-                print("[WS] Client connected (\(self.readyConnections.count) active)")
-                self.notifyClientCount()
-                self.receiveLoop(on: connection, id: id)
-            case .failed, .cancelled:
-                self.removeConnection(id: id)
-            default:
+            self.clientFDs.insert(fd)
+            print("[WS] Browser connected (\(self.clientFDs.count) active)")
+            self.notifyClientCountLocked()
+        }
+
+        readClientFrames(fd: fd)
+
+        writeQueue.async { [weak self] in
+            guard let self else { return }
+            if self.clientFDs.remove(fd) != nil {
+                Darwin.close(fd)
+                print("[WS] Browser disconnected (\(self.clientFDs.count) active)")
+                self.notifyClientCountLocked()
+            }
+        }
+    }
+
+    private func performHandshake(fd: Int32) -> Bool {
+        var reqData = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        let marker = Data("\r\n\r\n".utf8)
+
+        while reqData.count < 16384 {
+            let n = Darwin.read(fd, &buf, buf.count)
+            if n <= 0 { return false }
+            reqData.append(contentsOf: buf[0..<n])
+            if reqData.range(of: marker) != nil { break }
+        }
+
+        guard let headerText = String(data: reqData, encoding: .utf8) else { return false }
+
+        var wsKey: String?
+        for line in headerText.components(separatedBy: "\r\n") {
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2 && parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "sec-websocket-key" {
+                wsKey = parts[1].trimmingCharacters(in: .whitespaces)
                 break
             }
         }
 
-        connection.start(queue: queue)
+        guard let key = wsKey, !key.isEmpty else {
+            let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 27\r\nConnection: close\r\n\r\nAirPods Lab WebSocket Ready"
+            _ = Self.writeAll(fd: fd, data: Data(resp.utf8))
+            return false
+        }
+
+        let acceptInput = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        let sha1 = Insecure.SHA1.hash(data: Data(acceptInput.utf8))
+        let acceptValue = Data(sha1).base64EncodedString()
+
+        let response =
+            "HTTP/1.1 101 Switching Protocols\r\n" +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            "Sec-WebSocket-Accept: \(acceptValue)\r\n\r\n"
+
+        return Self.writeAll(fd: fd, data: Data(response.utf8))
     }
 
-    private func receiveLoop(on connection: NWConnection, id: ObjectIdentifier) {
-        connection.receiveMessage { [weak self] content, _, _, error in
-            guard let self else { return }
-            if let data = content, !data.isEmpty {
-                if let cmd = try? JSONDecoder().decode(ClientCommand.self, from: data) {
-                    DispatchQueue.main.async {
-                        self.onCommandReceived?(cmd.type)
+    private func readClientFrames(fd: Int32) {
+        while !isStopped {
+            guard let header = Self.readExact(fd: fd, count: 2) else { break }
+            let opcode = header[0] & 0x0F
+            let masked = (header[1] & 0x80) != 0
+            var payloadLen = Int(header[1] & 0x7F)
+
+            if payloadLen == 126 {
+                guard let ext = Self.readExact(fd: fd, count: 2) else { break }
+                payloadLen = (Int(ext[0]) << 8) | Int(ext[1])
+            } else if payloadLen == 127 {
+                guard let ext = Self.readExact(fd: fd, count: 8) else { break }
+                var v: UInt64 = 0
+                for b in ext { v = (v << 8) | UInt64(b) }
+                if v > 1_048_576 { break }
+                payloadLen = Int(v)
+            }
+
+            var maskKey: [UInt8] = []
+            if masked {
+                guard let m = Self.readExact(fd: fd, count: 4) else { break }
+                maskKey = m
+            }
+
+            var payload: [UInt8] = []
+            if payloadLen > 0 {
+                guard let p = Self.readExact(fd: fd, count: payloadLen) else { break }
+                payload = p
+                if masked {
+                    for i in 0..<payload.count {
+                        payload[i] ^= maskKey[i % 4]
                     }
                 }
             }
-            if error != nil {
-                self.removeConnection(id: id)
-            } else {
-                self.receiveLoop(on: connection, id: id)
+
+            if opcode == 0x8 {
+                // Close frame
+                break
+            } else if opcode == 0x9 {
+                // Ping -> reply with Pong
+                let pong = Self.makeFrame(opcode: 0xA, payload: Data(payload))
+                writeQueue.async {
+                    _ = Self.writeAll(fd: fd, data: pong)
+                }
+            } else if opcode == 0x1 {
+                let data = Data(payload)
+                if let cmd = try? JSONDecoder().decode(ClientCommand.self, from: data) {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onCommandReceived?(cmd.type)
+                    }
+                }
             }
         }
     }
 
-    private func removeConnection(id: ObjectIdentifier) {
-        let existed = readyConnections.removeValue(forKey: id) != nil
-        allConnections.removeValue(forKey: id)?.cancel()
-        if existed {
-            print("[WS] Client disconnected (\(readyConnections.count) active)")
-            notifyClientCount()
-        }
-    }
-
-    private func notifyClientCount() {
-        let count = readyConnections.count
+    private func notifyClientCountLocked() {
+        let count = clientFDs.count
         DispatchQueue.main.async { [weak self] in
             self?.onClientCountChanged?(count)
         }
+    }
+
+    private static func readExact(fd: Int32, count: Int) -> [UInt8]? {
+        var result = [UInt8](repeating: 0, count: count)
+        var offset = 0
+        while offset < count {
+            let n = result.withUnsafeMutableBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return -1 }
+                return Darwin.read(fd, base.advanced(by: offset), count - offset)
+            }
+            if n <= 0 { return nil }
+            offset += n
+        }
+        return result
+    }
+
+    private static func writeAll(fd: Int32, data: Data) -> Bool {
+        var offset = 0
+        let total = data.count
+        return data.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            while offset < total {
+                let n = Darwin.write(fd, base.advanced(by: offset), total - offset)
+                if n <= 0 { return false }
+                offset += n
+            }
+            return true
+        }
+    }
+
+    private static func makeFrame(opcode: UInt8, payload: Data) -> Data {
+        let len = payload.count
+        var frame = Data()
+        frame.reserveCapacity(10 + len)
+        frame.append(0x80 | (opcode & 0x0F))
+        if len < 126 {
+            frame.append(UInt8(len))
+        } else if len <= 65535 {
+            frame.append(126)
+            frame.append(UInt8((len >> 8) & 0xFF))
+            frame.append(UInt8(len & 0xFF))
+        } else {
+            frame.append(127)
+            let u64 = UInt64(len)
+            for shift in stride(from: 56, through: 0, by: -8) {
+                frame.append(UInt8((u64 >> shift) & 0xFF))
+            }
+        }
+        frame.append(payload)
+        return frame
     }
 }
 
@@ -197,7 +364,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
     private let motionManager = CMHeadphoneMotionManager()
     private let motionQueue: OperationQueue = {
         let q = OperationQueue()
-        q.name = "com.airpods3d.motion"
+        q.name = "com.airpodslab.motion"
         q.maxConcurrentOperationCount = 1
         q.qualityOfService = .userInteractive
         return q
@@ -213,6 +380,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
 
     private var isAirPodsConnected = false
     private var activeClientCount = 0
+    private var serverStatusText = "ws://127.0.0.1:8765"
     private var sampleCount = 0
     private var lastRateCheck = Date()
     private var currentHz: Double = 0
@@ -247,7 +415,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
 
-        clientsMenuItem = NSMenuItem(title: "Browser clients: 0 (ws://127.0.0.1:8765)", action: nil, keyEquivalent: "")
+        clientsMenuItem = NSMenuItem(title: "Browser clients: 0 (\(serverStatusText))", action: nil, keyEquivalent: "")
         clientsMenuItem.isEnabled = false
         menu.addItem(clientsMenuItem)
 
@@ -296,7 +464,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
             guard let self else { return }
             let connectedLabel = self.isAirPodsConnected ? "AirPods: Connected & Streaming" : "AirPods: Put in AirPods Pro (or disable Ear Detection)"
             self.statusMenuItem.title = connectedLabel
-            self.clientsMenuItem.title = "Browser clients: \(self.activeClientCount) (ws://127.0.0.1:8765)"
+            self.clientsMenuItem.title = "Browser clients: \(self.activeClientCount) (\(self.serverStatusText))"
             self.rateMenuItem.title = String(format: "Stream rate: %.0f Hz", self.currentHz)
             self.statusItem.button?.title = self.isAirPodsConnected ? "🎧 Lab ●" : "🎧 Lab"
         }
@@ -312,6 +480,12 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
             self.sendStatusPacket()
         }
 
+        wsServer.onServerStatusChanged = { [weak self] status in
+            guard let self else { return }
+            self.serverStatusText = status
+            self.refreshMenuUI()
+        }
+
         wsServer.onCommandReceived = { [weak self] cmd in
             if cmd == "ping" {
                 self?.sendStatusPacket()
@@ -321,7 +495,9 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
         do {
             try wsServer.start()
         } catch {
+            serverStatusText = "ERROR: \(error.localizedDescription)"
             print("[Bridge] Failed to start WebSocket server: \(error)")
+            refreshMenuUI()
         }
     }
 
@@ -427,7 +603,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
     private func sendStatusPacket() {
         let status = StatusPacket(
             type: "status",
-            bridgeVersion: "1.0.0",
+            bridgeVersion: "1.1.0",
             airpodsConnected: isAirPodsConnected,
             motionAvailable: motionManager.isDeviceMotionAvailable,
             authStatus: authStatusString(),
