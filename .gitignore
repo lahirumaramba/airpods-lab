@@ -2,8 +2,10 @@
 bridge/*.app/
 bridge/build/
 
-# OS & editor files
+# OS, Python & editor files
 .DS_Store
+__pycache__/
+*.pyc
 *.swp
 .vscode/
 .idea/
