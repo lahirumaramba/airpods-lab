@@ -1,0 +1,9 @@
+# Compiled macOS bridge bundle
+bridge/*.app/
+bridge/build/
+
+# OS & editor files
+.DS_Store
+*.swp
+.vscode/
+.idea/
