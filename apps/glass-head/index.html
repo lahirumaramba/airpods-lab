@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>AirPods Lab — Glass Head Visualizer</title>
+  <style>
+    :root {
+      --bg: #04060c;
+      --panel: rgba(10, 15, 26, 0.72);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f1f5f9;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --rose: #fb7185;
+      --amber: #fbbf24;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #0c1428 0%, #050811 58%, #020308 100%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #glCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+    #glCanvas:active { cursor: grabbing; }
+
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    body.clean-film #hud { opacity: 0; }
+
+    .top-bar {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 8px currentColor;
+      flex-shrink: 0;
+    }
+    .dot.live { background: var(--ok); color: var(--ok); }
+    .dot.wait { background: var(--warn); color: var(--warn); }
+    .dot.demo { background: var(--accent); color: var(--accent); }
+
+    button.btn, select.btn, a.btn {
+      pointer-events: auto;
+      appearance: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 11px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    button.btn:hover, select.btn:hover, a.btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    button.btn:active { transform: scale(0.97); }
+    button.btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #e0f2fe;
+    }
+
+    /* Gesture Banner */
+    #gestureBanner {
+      position: absolute;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px) scale(0.96);
+      padding: 8px 20px;
+      border-radius: 999px;
+      background: rgba(9, 14, 28, 0.86);
+      border: 1px solid rgba(56, 189, 248, 0.65);
+      box-shadow: 0 0 28px rgba(56, 189, 248, 0.32);
+      color: #e0f2fe;
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      opacity: 0;
+      transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.2s, box-shadow 0.2s;
+      pointer-events: none;
+    }
+    #gestureBanner.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+    #gestureBanner.shake {
+      border-color: rgba(251, 113, 133, 0.8);
+      box-shadow: 0 0 28px rgba(251, 113, 133, 0.4);
+      color: #ffe4e6;
+    }
+    #gestureBanner.tap {
+      border-color: rgba(251, 191, 36, 0.8);
+      box-shadow: 0 0 28px rgba(251, 191, 36, 0.35);
+      color: #fef3c7;
+    }
+
+    /* Bottom Dock: Orientation + Gesture Cards */
+    .bottom-dock {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 16px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .angles-card {
+      pointer-events: auto;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .angle-col {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 58px;
+    }
+    .angle-col span {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .angle-col strong {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .gesture-strip {
+      display: flex;
+      gap: 10px;
+      pointer-events: auto;
+      flex-wrap: wrap;
+    }
+
+    .g-card {
+      position: relative;
+      padding: 9px 14px;
+      border-radius: 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      min-width: 118px;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+    .g-card:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+    .g-card .g-title {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .g-card .g-count {
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      color: var(--text);
+    }
+    .g-card .g-sub {
+      font-size: 11px;
+      color: rgba(148, 163, 184, 0.78);
+      margin-top: 2px;
+    }
+    .g-card.flash-nod {
+      transform: translateY(-4px) scale(1.04);
+      border-color: rgba(56, 189, 248, 0.9);
+      background: rgba(56, 189, 248, 0.22);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.4);
+    }
+    .g-card.flash-shake {
+      transform: translateY(-4px) scale(1.04);
+      border-color: rgba(251, 113, 133, 0.9);
+      background: rgba(251, 113, 133, 0.22);
+      box-shadow: 0 0 24px rgba(251, 113, 133, 0.4);
+    }
+    .g-card.flash-tap {
+      transform: translateY(-4px) scale(1.04);
+      border-color: rgba(251, 191, 36, 0.9);
+      background: rgba(251, 191, 36, 0.22);
+      box-shadow: 0 0 24px rgba(251, 191, 36, 0.4);
+    }
+
+    /* Tune Drawer */
+    #tunePanel {
+      position: absolute;
+      top: 60px;
+      right: 16px;
+      width: 276px;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(8, 12, 22, 0.92);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      pointer-events: auto;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+    }
+    #tunePanel.open { display: flex; }
+
+    .setting-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .setting-row label {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+    .setting-row label span {
+      color: var(--text);
+      font-family: ui-monospace, monospace;
+    }
+    .setting-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .toggle-row input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+    #exitFilmBtn {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      z-index: 20;
+    }
+    body.clean-film:hover #exitFilmBtn { opacity: 0.78; pointer-events: auto; }
+
+    @media (max-width: 720px) {
+      .angles-card { width: 100%; justify-content: space-around; }
+      .gesture-strip { width: 100%; justify-content: space-between; }
+      .g-card { flex: 1; min-width: 90px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="group">
+        <a href="../../" class="btn">← Lab</a>
+        <div class="pill">
+          <span class="dot demo" id="statusDot"></span>
+          <span id="statusText">Drag to Rotate · Waiting for AirPods Bridge</span>
+        </div>
+        <div class="pill" id="hzPill" style="font-family: ui-monospace, monospace; color: var(--muted);">60 FPS</div>
+      </div>
+
+      <div class="group">
+        <select id="paletteSelect" class="btn" title="Glass Material Palette">
+          <option value="ice">Ice Prism Glass</option>
+          <option value="rose">Rose Quartz Glass</option>
+          <option value="emerald">Cyber Mint Glass</option>
+        </select>
+        <button class="btn" id="recenterBtn" title="Zero resting head angle (Space)">Recenter</button>
+        <button class="btn" id="wireBtn" title="Toggle holographic contour mesh">Contours: ON</button>
+        <button class="btn" id="tuneBtn">Tune</button>
+        <button class="btn" id="filmBtn" title="Hide UI for clean filming (H)">Clean Film</button>
+      </div>
+    </div>
+
+    <div id="gestureBanner">NOD DETECTED</div>
+
+    <div id="tunePanel">
+      <div style="font-weight:600; font-size:12.5px; color:#fff;">Head &amp; Gesture Calibration</div>
+      <div class="toggle-row">
+        <span>Mirror Mode (like a mirror)</span>
+        <input type="checkbox" id="mirrorToggle" checked />
+      </div>
+      <div class="toggle-row">
+        <span>Invert Pitch (Up/Down)</span>
+        <input type="checkbox" id="invertPitch" />
+      </div>
+      <div class="toggle-row">
+        <span>Invert Yaw (Left/Right)</span>
+        <input type="checkbox" id="invertYaw" />
+      </div>
+      <div class="toggle-row">
+        <span>Invert Roll (Tilt)</span>
+        <input type="checkbox" id="invertRoll" />
+      </div>
+      <div class="setting-row">
+        <label>Smoothing <span id="smoothVal">0.28</span></label>
+        <input type="range" id="smoothSlider" min="0.08" max="0.80" step="0.02" value="0.28" />
+      </div>
+      <div class="setting-row">
+        <label>Nod Threshold <span id="nodVal">2.0</span></label>
+        <input type="range" id="nodSlider" min="0.8" max="4.5" step="0.1" value="2.0" />
+      </div>
+      <div class="setting-row">
+        <label>Shake Threshold <span id="shakeVal">2.5</span></label>
+        <input type="range" id="shakeSlider" min="1.0" max="5.5" step="0.1" value="2.5" />
+      </div>
+      <div class="setting-row">
+        <label>Cheek Tap (G) <span id="tapVal">0.70</span></label>
+        <input type="range" id="tapSlider" min="0.3" max="2.0" step="0.05" value="0.70" />
+      </div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="angles-card">
+        <div class="angle-col">
+          <span>Pitch</span>
+          <strong id="pitchDeg">+0.0°</strong>
+        </div>
+        <div class="angle-col">
+          <span>Yaw</span>
+          <strong id="yawDeg">+0.0°</strong>
+        </div>
+        <div class="angle-col">
+          <span>Roll</span>
+          <strong id="rollDeg">+0.0°</strong>
+        </div>
+        <div class="angle-col" style="border-left: 1px solid var(--border); padding-left: 14px; min-width: 72px;">
+          <span>Active Bud</span>
+          <strong id="budLabel" style="color: var(--accent);">SIM</strong>
+        </div>
+      </div>
+
+      <div class="gesture-strip">
+        <div class="g-card" id="cardNod" title="Click to preview Nod effect">
+          <div class="g-title"><span>Nod</span><span class="g-count" id="countNod">0</span></div>
+          <div class="g-sub">Cyan pulse wave</div>
+        </div>
+        <div class="g-card" id="cardShake" title="Click to preview Shake effect">
+          <div class="g-title"><span>Shake</span><span class="g-count" id="countShake">0</span></div>
+          <div class="g-sub">Rose energy ripple</div>
+        </div>
+        <div class="g-card" id="cardTap" title="Click to preview Cheek-Tap effect">
+          <div class="g-title"><span>Cheek Tap</span><span class="g-count" id="countTap">0</span></div>
+          <div class="g-sub">Amber prism burst</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="btn" id="exitFilmBtn">Show HUD (H)</button>
+
+  <script>
+    (() => {
+      // ============================================================
+      // 1. WebGL2 Setup
+      // ============================================================
+      const canvas = document.getElementById('glCanvas');
+      const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: false });
+      if (!gl) {
+        document.body.innerHTML = '<div style="padding:40px;color:#fff;">WebGL2 is required for the Glass Head visualizer.</div>';
+        return;
+      }
+
+      const ui = {
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        hzPill: document.getElementById('hzPill'),
+        paletteSelect: document.getElementById('paletteSelect'),
+        recenterBtn: document.getElementById('recenterBtn'),
+        wireBtn: document.getElementById('wireBtn'),
+        tuneBtn: document.getElementById('tuneBtn'),
+        tunePanel: document.getElementById('tunePanel'),
+        filmBtn: document.getElementById('filmBtn'),
+        exitFilmBtn: document.getElementById('exitFilmBtn'),
+        gestureBanner: document.getElementById('gestureBanner'),
+        pitchDeg: document.getElementById('pitchDeg'),
+        yawDeg: document.getElementById('yawDeg'),
+        rollDeg: document.getElementById('rollDeg'),
+        budLabel: document.getElementById('budLabel'),
+        cardNod: document.getElementById('cardNod'),
+        cardShake: document.getElementById('cardShake'),
+        cardTap: document.getElementById('cardTap'),
+        countNod: document.getElementById('countNod'),
+        countShake: document.getElementById('countShake'),
+        countTap: document.getElementById('countTap'),
+        mirrorToggle: document.getElementById('mirrorToggle'),
+        invertPitch: document.getElementById('invertPitch'),
+        invertYaw: document.getElementById('invertYaw'),
+        invertRoll: document.getElementById('invertRoll'),
+        smoothSlider: document.getElementById('smoothSlider'),
+        smoothVal: document.getElementById('smoothVal'),
+        nodSlider: document.getElementById('nodSlider'),
+        nodVal: document.getElementById('nodVal'),
+        shakeSlider: document.getElementById('shakeSlider'),
+        shakeVal: document.getElementById('shakeVal'),
+        tapSlider: document.getElementById('tapSlider'),
+        tapVal: document.getElementById('tapVal'),
+      };
+
+      const config = {
+        palette: 'ice',
+        showContours: true,
+        mirror: true,
+        invertPitch: false,
+        invertYaw: false,
+        invertRoll: false,
+        smoothing: 0.28,
+        nodThreshold: 2.0,
+        shakeThreshold: 2.5,
+        tapThreshold: 0.70,
+      };
+
+      const PALETTES = {
+        ice: {
+          core: [0.09, 0.22, 0.42],
+          rimA: [0.22, 0.80, 1.00],
+          rimB: [0.58, 0.36, 1.00],
+          wire: [0.40, 0.85, 1.00],
+        },
+        rose: {
+          core: [0.30, 0.08, 0.22],
+          rimA: [1.00, 0.45, 0.62],
+          rimB: [1.00, 0.74, 0.32],
+          wire: [1.00, 0.56, 0.72],
+        },
+        emerald: {
+          core: [0.05, 0.26, 0.24],
+          rimA: [0.20, 0.96, 0.74],
+          rimB: [0.22, 0.72, 1.00],
+          wire: [0.32, 1.00, 0.80],
+        },
+      };
+
+      let W = window.innerWidth, H = window.innerHeight, DPR = 1;
+      function resize() {
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // ============================================================
+      // 2. Minimal 3D Matrix & Quaternion Math
+      // ============================================================
+      function mat4Perspective(fovRad, aspect, near, far) {
+        const f = 1.0 / Math.tan(fovRad / 2);
+        const nf = 1 / (near - far);
+        return new Float32Array([
+          f / aspect, 0, 0, 0,
+          0, f, 0, 0,
+          0, 0, (far + near) * nf, -1,
+          0, 0, 2 * far * near * nf, 0,
+        ]);
+      }
+
+      function mat4Mul(a, b) {
+        const out = new Float32Array(16);
+        for (let c = 0; c < 4; c++) {
+          for (let r = 0; r < 4; r++) {
+            out[c * 4 + r] =
+              a[0 * 4 + r] * b[c * 4 + 0] +
+              a[1 * 4 + r] * b[c * 4 + 1] +
+              a[2 * 4 + r] * b[c * 4 + 2] +
+              a[3 * 4 + r] * b[c * 4 + 3];
+          }
+        }
+        return out;
+      }
+
+      function mat4Translate(x, y, z) {
+        return new Float32Array([
+          1, 0, 0, 0,
+          0, 1, 0, 0,
+          0, 0, 1, 0,
+          x, y, z, 1,
+        ]);
+      }
+
+      function mat4Scale(x, y, z) {
+        return new Float32Array([
+          x, 0, 0, 0,
+          0, y, 0, 0,
+          0, 0, z, 0,
+          0, 0, 0, 1,
+        ]);
+      }
+
+      function mat4RotX(a) {
+        const c = Math.cos(a), s = Math.sin(a);
+        return new Float32Array([
+          1, 0, 0, 0,
+          0, c, s, 0,
+          0, -s, c, 0,
+          0, 0, 0, 1,
+        ]);
+      }
+
+      function mat4RotY(a) {
+        const c = Math.cos(a), s = Math.sin(a);
+        return new Float32Array([
+          c, 0, -s, 0,
+          0, 1, 0, 0,
+          s, 0, c, 0,
+          0, 0, 0, 1,
+        ]);
+      }
+
+      function mat4RotZ(a) {
+        const c = Math.cos(a), s = Math.sin(a);
+        return new Float32Array([
+          c, s, 0, 0,
+          -s, c, 0, 0,
+          0, 0, 1, 0,
+          0, 0, 0, 1,
+        ]);
+      }
+
+      function quatInverse(q) { return { x: -q.x, y: -q.y, z: -q.z, w: q.w }; }
+      function quatMultiply(a, b) {
+        return {
+          w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+          x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+          y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+          z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        };
+      }
+      function quatToEuler(q) {
+        const sinp = 2 * (q.w * q.x + q.y * q.z);
+        const cosp = 1 - 2 * (q.x * q.x + q.y * q.y);
+        const pitch = Math.atan2(sinp, cosp);
+
+        const sinr = 2 * (q.w * q.y - q.z * q.x);
+        const roll = Math.abs(sinr) >= 1 ? Math.sign(sinr) * (Math.PI / 2) : Math.asin(sinr);
+
+        const siny = 2 * (q.w * q.z + q.x * q.y);
+        const cosy = 1 - 2 * (q.y * q.y + q.z * q.z);
+        const yaw = Math.atan2(siny, cosy);
+        return { pitch, roll, yaw };
+      }
+
+      // ============================================================
+      // 3. Shaders: Translucent Fresnel Glass + Glowing Contours/Rings
+      // ============================================================
+      function compileShader(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(s));
+        }
+        return s;
+      }
+
+      function createProgram(vsSrc, fsSrc) {
+        const p = gl.createProgram();
+        gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+        gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(p));
+        }
+        return p;
+      }
+
+      const glassVS = `#version 300 es
+        precision highp float;
+        layout(location = 0) in vec3 aPos;
+        layout(location = 1) in vec3 aNorm;
+        uniform mat4 uProj;
+        uniform mat4 uModel;
+        uniform float uTime;
+        uniform float uShake;
+        out vec3 vWorldPos;
+        out vec3 vWorldNorm;
+        out vec3 vLocalPos;
+        void main() {
+          vec3 p = aPos;
+          // Subtle crystalline ripple during shake gesture
+          if (uShake > 0.001) {
+            p += aNorm * sin(aPos.y * 14.0 + uTime * 22.0) * 0.018 * uShake;
+          }
+          vec4 wp = uModel * vec4(p, 1.0);
+          vWorldPos = wp.xyz;
+          vWorldNorm = normalize(mat3(uModel) * aNorm);
+          vLocalPos = aPos;
+          gl_Position = uProj * wp;
+        }
+      `;
+
+      const glassFS = `#version 300 es
+        precision highp float;
+        in vec3 vWorldPos;
+        in vec3 vWorldNorm;
+        in vec3 vLocalPos;
+
+        uniform vec3 uCamPos;
+        uniform vec3 uCoreColor;
+        uniform vec3 uRimA;
+        uniform vec3 uRimB;
+        uniform float uPass;        // 0.0 = back face interior, 1.0 = front face glass
+        uniform float uTime;
+        uniform float uNod;         // 0..1 cyan vertical sweep
+        uniform float uShake;       // 0..1 rose horizontal shimmer
+        uniform float uTap;         // 0..1 amber prism burst
+        uniform float uEmissiveBoost; // >0 for glowing visor / active AirPod
+
+        out vec4 outColor;
+
+        void main() {
+          vec3 N = normalize(vWorldNorm);
+          if (!gl_FrontFacing) N = -N;
+          vec3 V = normalize(uCamPos - vWorldPos);
+          float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+          // Schlick Fresnel glass edge brilliance
+          float fresnel = pow(1.0 - ndv, 2.75);
+          float rimTight = pow(1.0 - ndv, 5.2);
+
+          // Studio lighting rig (key top-left, cool fill right, warm underside rim)
+          vec3 L1 = normalize(vec3(-0.65, 0.85, 0.90));
+          vec3 L2 = normalize(vec3(0.85, -0.35, 0.65));
+          vec3 L3 = normalize(vec3(0.0, 0.6, -1.0));
+
+          float spec1 = pow(max(dot(reflect(-L1, N), V), 0.0), 56.0);
+          float spec2 = pow(max(dot(reflect(-L2, N), V), 0.0), 28.0);
+          float diff1 = max(dot(N, L1), 0.0);
+          float backRim = max(dot(N, L3), 0.0) * fresnel;
+
+          // Iridescent glass gradient across height & angle
+          float grad = clamp(vLocalPos.y * 0.45 + 0.5 + 0.15 * sin(vLocalPos.x * 2.5 + uTime * 0.7), 0.0, 1.0);
+          vec3 rimTint = mix(uRimB, uRimA, grad);
+
+          // Gesture energy waves across the glass sculpture
+          float nodWave = exp(-pow((vLocalPos.y - (1.2 - (1.0 - uNod) * 2.6)) * 3.8, 2.0)) * uNod;
+          vec3 gestureCol =
+              vec3(0.25, 0.92, 1.0) * (nodWave * 1.45 + uNod * fresnel * 0.6)
+            + vec3(1.0, 0.32, 0.58) * (uShake * (0.55 + fresnel * 1.4))
+            + vec3(1.0, 0.78, 0.25) * (uTap * (0.45 + rimTight * 1.8));
+
+          // Subtle holographic scanline sheen
+          float scan = 0.5 + 0.5 * sin(vLocalPos.y * 42.0 - uTime * 2.4);
+
+          if (uPass < 0.5) {
+            // Back-face pass: soft translucent interior refraction depth
+            vec3 col = uCoreColor * (0.55 + 0.45 * fresnel) + rimTint * fresnel * 0.35 + gestureCol * 0.35;
+            float alpha = 0.16 + fresnel * 0.18 + uEmissiveBoost * 0.25;
+            outColor = vec4(col, clamp(alpha, 0.0, 0.75));
+          } else {
+            // Front-face pass: liquid glass surface + razor-sharp specular + Fresnel glow
+            vec3 baseGlass = mix(uCoreColor * (0.35 + 0.35 * diff1), rimTint, fresnel * 0.85);
+            vec3 col = baseGlass
+              + rimTint * (rimTight * 1.15 + backRim * 0.45)
+              + vec3(1.0, 0.99, 1.0) * (spec1 * 1.15 + spec2 * 0.35)
+              + rimTint * (scan * 0.045 * fresnel)
+              + gestureCol;
+
+            if (uEmissiveBoost > 0.01) {
+              col = mix(col, rimTint * 1.55 + vec3(0.55), uEmissiveBoost);
+            }
+
+            float alpha = clamp(0.14 + fresnel * 0.72 + spec1 * 0.55 + uEmissiveBoost * 0.65 + (uNod + uShake + uTap) * 0.12, 0.0, 0.96);
+            outColor = vec4(col, alpha);
+          }
+        }
+      `;
+
+      const lineVS = `#version 300 es
+        precision highp float;
+        layout(location = 0) in vec3 aPos;
+        uniform mat4 uProj;
+        uniform mat4 uModel;
+        void main() {
+          gl_Position = uProj * uModel * vec4(aPos, 1.0);
+        }
+      `;
+
+      const lineFS = `#version 300 es
+        precision highp float;
+        uniform vec4 uColor;
+        out vec4 outColor;
+        void main() {
+          outColor = uColor;
+        }
+      `;
+
+      const glassProg = createProgram(glassVS, glassFS);
+      const lineProg = createProgram(lineVS, lineFS);
+
+      const gLoc = {
+        uProj: gl.getUniformLocation(glassProg, 'uProj'),
+        uModel: gl.getUniformLocation(glassProg, 'uModel'),
+        uCamPos: gl.getUniformLocation(glassProg, 'uCamPos'),
+        uCoreColor: gl.getUniformLocation(glassProg, 'uCoreColor'),
+        uRimA: gl.getUniformLocation(glassProg, 'uRimA'),
+        uRimB: gl.getUniformLocation(glassProg, 'uRimB'),
+        uPass: gl.getUniformLocation(glassProg, 'uPass'),
+        uTime: gl.getUniformLocation(glassProg, 'uTime'),
+        uNod: gl.getUniformLocation(glassProg, 'uNod'),
+        uShake: gl.getUniformLocation(glassProg, 'uShake'),
+        uTap: gl.getUniformLocation(glassProg, 'uTap'),
+        uEmissiveBoost: gl.getUniformLocation(glassProg, 'uEmissiveBoost'),
+      };
+
+      const lLoc = {
+        uProj: gl.getUniformLocation(lineProg, 'uProj'),
+        uModel: gl.getUniformLocation(lineProg, 'uModel'),
+        uColor: gl.getUniformLocation(lineProg, 'uColor'),
+      };
+
+      // ============================================================
+      // 4. Procedural Sculptural Abstract Head + Visor + AirPods Mesh
+      // ============================================================
+      function headSurfacePoint(u, v) {
+        // u in [-PI, PI] (0 = front face +Z, ±PI/2 = ears ±X, ±PI = back -Z)
+        // v in [-PI/2, PI/2] (-PI/2 = chin/neck base, +PI/2 = crown)
+        const cosV = Math.cos(v);
+        const sinV = Math.sin(v);
+        const sinU = Math.sin(u);
+        const cosU = Math.cos(u);
+
+        // Base sleek ellipsoid cranium
+        let x = sinU * cosV * 0.78;
+        let y = sinV * 1.06;
+        let z = cosU * cosV * 0.88;
+
+        const front = Math.max(0, cosU);
+        const absU = Math.abs(u);
+
+        // 1. Sculpted jawline & tapered chin for lower hemisphere
+        if (v < 0.05) {
+          const lower = Math.max(0, (0.05 - v) / 1.55);
+          // Narrow cheeks & jaw toward chin
+          const jawTaper = 1.0 - 0.34 * Math.pow(lower, 1.35) * (0.45 + 0.55 * front);
+          x *= jawTaper;
+          // Elongate chin subtly forward & down
+          const chinMask = Math.exp(-Math.pow(absU / 0.55, 2.0)) * Math.exp(-Math.pow((v + 0.78) / 0.42, 2.0));
+          z += chinMask * 0.14;
+          y -= chinMask * 0.09;
+
+          // Subtle hollow cheekbone sculpture
+          const cheekHollow = Math.exp(-Math.pow((absU - 0.62) / 0.28, 2.0)) * Math.exp(-Math.pow((v + 0.26) / 0.24, 2.0));
+          x -= Math.sign(x) * cheekHollow * 0.055;
+        }
+
+        // 2. High cheekbones & temples
+        const cheekBone = Math.exp(-Math.pow((absU - 0.58) / 0.34, 2.0)) * Math.exp(-Math.pow((v + 0.04) / 0.20, 2.0));
+        x += Math.sign(x) * cheekBone * 0.045;
+        z += cheekBone * 0.03;
+
+        // 3. Brow ridge & sleek recessed eye-socket visor band
+        const brow = Math.exp(-Math.pow(absU / 0.72, 2.2)) * Math.exp(-Math.pow((v - 0.24) / 0.14, 2.0));
+        z += brow * 0.065;
+
+        const eyeBand = Math.exp(-Math.pow(absU / 0.62, 2.4)) * Math.exp(-Math.pow((v - 0.06) / 0.11, 2.0));
+        z -= eyeBand * 0.068;
+
+        // 4. Minimalist sculptural nose bridge & tip (makes facing direction unmistakable!)
+        const noseBridge = Math.exp(-Math.pow(absU / 0.16, 2.0)) * Math.exp(-Math.pow((v + 0.06) / 0.20, 2.0));
+        const noseTip = Math.exp(-Math.pow(absU / 0.14, 2.0)) * Math.exp(-Math.pow((v + 0.17) / 0.11, 2.0));
+        z += noseBridge * 0.11 + noseTip * 0.09;
+
+        // 5. Subtle sculptural lips contour
+        const lipUpper = Math.exp(-Math.pow(absU / 0.24, 2.0)) * Math.exp(-Math.pow((v + 0.39) / 0.075, 2.0));
+        const lipLower = Math.exp(-Math.pow(absU / 0.22, 2.0)) * Math.exp(-Math.pow((v + 0.49) / 0.075, 2.0));
+        z += (lipUpper * 0.045 + lipLower * 0.038);
+
+        // 6. Fuller upper-back cranium (occiput)
+        const backMask = Math.max(0, -cosU) * Math.exp(-Math.pow((v - 0.12) / 0.55, 2.0));
+        z -= backMask * 0.10;
+        x *= (1.0 + backMask * 0.04);
+
+        // Slightly shift center upward so head balances nicely over neck
+        y += 0.12;
+        return [x, y, z];
+      }
+
+      function buildParametricMesh(uSteps, vSteps, evalFn) {
+        const positions = [];
+        const normals = [];
+        const indices = [];
+        const lineIndices = [];
+        const eps = 0.004;
+
+        for (let iv = 0; iv <= vSteps; iv++) {
+          const v = -Math.PI * 0.495 + (iv / vSteps) * Math.PI * 0.99;
+          for (let iu = 0; iu <= uSteps; iu++) {
+            const u = -Math.PI + (iu / uSteps) * Math.PI * 2;
+            const p = evalFn(u, v);
+            const pu = evalFn(u + eps, v);
+            const pv = evalFn(u, v + eps);
+
+            const du = [pu[0] - p[0], pu[1] - p[1], pu[2] - p[2]];
+            const dv = [pv[0] - p[0], pv[1] - p[1], pv[2] - p[2]];
+            // Outward normal: du x dv (note sign check)
+            let nx = du[1] * dv[2] - du[2] * dv[1];
+            let ny = du[2] * dv[0] - du[0] * dv[2];
+            let nz = du[0] * dv[1] - du[1] * dv[0];
+            const len = Math.hypot(nx, ny, nz) || 1;
+            nx /= len; ny /= len; nz /= len;
+
+            // Ensure outward orientation relative to head center
+            if (nx * p[0] + ny * (p[1] - 0.12) + nz * p[2] < 0) {
+              nx = -nx; ny = -ny; nz = -nz;
+            }
+
+            positions.push(p[0], p[1], p[2]);
+            normals.push(nx, ny, nz);
+          }
+        }
+
+        const stride = uSteps + 1;
+        for (let iv = 0; iv < vSteps; iv++) {
+          for (let iu = 0; iu < uSteps; iu++) {
+            const a = iv * stride + iu;
+            const b = a + 1;
+            const c = (iv + 1) * stride + iu;
+            const d = c + 1;
+            indices.push(a, b, d, a, d, c);
+
+            // Clean sparse contour lines (every 4th lat/lon)
+            if (iv % 4 === 0) lineIndices.push(a, b);
+            if (iu % 4 === 0) lineIndices.push(a, c);
+          }
+        }
+
+        return uploadMesh(positions, normals, indices, lineIndices);
+      }
+
+      function buildSphereMesh(rx, ry, rz, segs = 24) {
+        return buildParametricMesh(segs, Math.round(segs * 0.75), (u, v) => [
+          Math.sin(u) * Math.cos(v) * rx,
+          Math.sin(v) * ry,
+          Math.cos(u) * Math.cos(v) * rz,
+        ]);
+      }
+
+      function buildCylinderMesh(rTop, rBot, height, segs = 32) {
+        const positions = [], normals = [], indices = [], lineIndices = [];
+        const rings = 12;
+        for (let ir = 0; ir <= rings; ir++) {
+          const t = ir / rings;
+          // Gentle hourglass taper for sculptural floating neck
+          const curve = 1.0 + 0.14 * Math.pow(t * 2 - 1, 2);
+          const r = (rBot + (rTop - rBot) * t) * curve;
+          const y = -height / 2 + t * height;
+          for (let is = 0; is <= segs; is++) {
+            const a = (is / segs) * Math.PI * 2;
+            const ca = Math.cos(a), sa = Math.sin(a);
+            positions.push(sa * r, y, ca * r);
+            normals.push(sa, 0.12 * (t - 0.5), ca);
+          }
+        }
+        const stride = segs + 1;
+        for (let ir = 0; ir < rings; ir++) {
+          for (let is = 0; is < segs; is++) {
+            const a = ir * stride + is;
+            const b = a + 1;
+            const c = (ir + 1) * stride + is;
+            const d = c + 1;
+            indices.push(a, b, d, a, d, c);
+            if (ir % 4 === 0) lineIndices.push(a, b);
+          }
+        }
+        return uploadMesh(positions, normals, indices, lineIndices);
+      }
+
+      function buildVisorMesh() {
+        // Sleek curved glowing visor ribbon nestled in the recessed eye band
+        const positions = [], normals = [], indices = [];
+        const uSteps = 32, vSteps = 6;
+        for (let iv = 0; iv <= vSteps; iv++) {
+          const v = 0.015 + (iv / vSteps) * 0.115;
+          for (let iu = 0; iu <= uSteps; iu++) {
+            const u = -0.62 + (iu / uSteps) * 1.24;
+            const p = headSurfacePoint(u, v);
+            // Offset slightly outward from recessed eye socket
+            const r = Math.hypot(p[0], p[2]) || 1;
+            const ox = p[0] + (p[0] / r) * 0.025;
+            const oz = p[2] + (p[2] / r) * 0.032;
+            positions.push(ox, p[1], oz);
+            normals.push(p[0] / r, 0.05, p[2] / r);
+          }
+        }
+        const stride = uSteps + 1;
+        for (let iv = 0; iv < vSteps; iv++) {
+          for (let iu = 0; iu < uSteps; iu++) {
+            const a = iv * stride + iu;
+            const b = a + 1;
+            const c = (iv + 1) * stride + iu;
+            const d = c + 1;
+            indices.push(a, b, d, a, d, c);
+          }
+        }
+        return uploadMesh(positions, normals, indices, []);
+      }
+
+      function uploadMesh(positions, normals, indices, lineIndices) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+        const normBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+        const idxBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indices), gl.STATIC_DRAW);
+
+        let lineBuf = null;
+        if (lineIndices.length) {
+          lineBuf = gl.createBuffer();
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, lineBuf);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(lineIndices), gl.STATIC_DRAW);
+        }
+
+        gl.bindVertexArray(null);
+        return { vao, idxBuf, indexCount: indices.length, lineBuf, lineCount: lineIndices.length };
+      }
+
+      function buildRingLine(radius, segs = 96) {
+        const pts = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          pts.push(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+        }
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pts), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+        gl.bindVertexArray(null);
+        return { vao, count: segs + 1 };
+      }
+
+      // Build scene geometry
+      const headMesh = buildParametricMesh(64, 48, headSurfacePoint);
+      const neckMesh = buildCylinderMesh(0.30, 0.38, 0.68, 32);
+      const visorMesh = buildVisorMesh();
+      const budHeadMesh = buildSphereMesh(0.095, 0.115, 0.105, 18);
+      const budStemMesh = buildCylinderMesh(0.032, 0.026, 0.24, 14);
+      const unitRing = buildRingLine(1.0, 96);
+
+      // ============================================================
+      // 5. AirPods Bridge Connection + Gesture Engine + Mouse Fallback
+      // ============================================================
+      const state = {
+        wsConnected: false,
+        airpodsLive: false,
+        lastPacketMs: 0,
+        hz: 0,
+        bud: 'SIM',
+        refQuat: null,
+        latestQuat: null,
+        targetPitch: 0,
+        targetYaw: 0,
+        targetRoll: 0,
+        curPitch: 0,
+        curYaw: 0,
+        curRoll: 0,
+        // Gesture pulse animations (0..1)
+        nodPulse: 0,
+        shakePulse: 0,
+        tapPulse: 0,
+        nodCount: 0,
+        shakeCount: 0,
+        tapCount: 0,
+        lastNodMs: 0,
+        lastShakeMs: 0,
+        lastTapMs: 0,
+        shakeSign: 0,
+        shakePeakMs: 0,
+        rings: [], // Expanding 3D shockwave halos
+      };
+
+      let bannerTimer = null;
+      function showBanner(text, cls) {
+        ui.gestureBanner.textContent = text;
+        ui.gestureBanner.className = 'show' + (cls ? ' ' + cls : '');
+        clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => { ui.gestureBanner.className = ''; }, 950);
+      }
+
+      function flashCard(el, cls) {
+        el.classList.remove('flash-nod', 'flash-shake', 'flash-tap');
+        void el.offsetWidth;
+        el.classList.add(cls);
+        setTimeout(() => el.classList.remove(cls), 520);
+      }
+
+      function triggerNod() {
+        state.nodPulse = 1.0;
+        state.nodCount++;
+        ui.countNod.textContent = state.nodCount;
+        flashCard(ui.cardNod, 'flash-nod');
+        showBanner('NOD DETECTED', '');
+        state.rings.push({ radius: 0.95, maxRadius: 2.8, life: 1.0, color: [0.25, 0.92, 1.0], rotX: 0.15, rotZ: 0 });
+      }
+
+      function triggerShake() {
+        state.shakePulse = 1.0;
+        state.shakeCount++;
+        ui.countShake.textContent = state.shakeCount;
+        flashCard(ui.cardShake, 'flash-shake');
+        showBanner('HEAD SHAKE', 'shake');
+        state.rings.push({ radius: 0.95, maxRadius: 3.0, life: 1.0, color: [1.0, 0.35, 0.6], rotX: Math.PI * 0.42, rotZ: 0.35 });
+        state.rings.push({ radius: 0.95, maxRadius: 3.0, life: 1.0, color: [1.0, 0.45, 0.72], rotX: -Math.PI * 0.42, rotZ: -0.35 });
+      }
+
+      function triggerTap() {
+        state.tapPulse = 1.0;
+        state.tapCount++;
+        ui.countTap.textContent = state.tapCount;
+        flashCard(ui.cardTap, 'flash-tap');
+        showBanner('CHEEK TAP IMPULSE', 'tap');
+        state.rings.push({ radius: 0.85, maxRadius: 2.6, life: 1.0, color: [1.0, 0.80, 0.25], rotX: Math.PI / 2, rotZ: 0 });
+      }
+
+      function recenter() {
+        if (state.latestQuat) {
+          state.refQuat = { ...state.latestQuat };
+        }
+        drag.pitch = 0;
+        drag.yaw = 0;
+        drag.roll = 0;
+        showBanner('RECENTERED ORIGIN', '');
+      }
+
+      function handlePacket(pkt) {
+        if (pkt.type === 'recenter') {
+          recenter();
+          return;
+        }
+        if (pkt.type === 'status') {
+          state.airpodsLive = !!pkt.airpodsConnected;
+          updateStatus();
+          return;
+        }
+        if (pkt.type !== 'motion') return;
+
+        const now = performance.now();
+        state.airpodsLive = true;
+        state.lastPacketMs = now;
+        state.hz = pkt.hz || 0;
+        state.bud = pkt.sensorLocation === 'left' ? 'LEFT' : pkt.sensorLocation === 'right' ? 'RIGHT' : 'PRO';
+        state.latestQuat = pkt.quaternion;
+
+        if (!state.refQuat) {
+          state.refQuat = { ...pkt.quaternion };
+        }
+
+        const relQ = quatMultiply(quatInverse(state.refQuat), pkt.quaternion);
+        const e = quatToEuler(relQ);
+
+        const mirrorSign = config.mirror ? -1 : 1;
+        state.targetPitch = e.pitch * (config.invertPitch ? -1 : 1);
+        state.targetYaw = e.yaw * mirrorSign * (config.invertYaw ? -1 : 1);
+        state.targetRoll = e.roll * mirrorSign * (config.invertRoll ? -1 : 1);
+
+        // Gesture detection from raw angular velocity & linear acceleration
+        const rr = pkt.rotationRate || { x: 0, y: 0, z: 0 };
+        const ua = pkt.userAcceleration || { x: 0, y: 0, z: 0 };
+        const absP = Math.abs(rr.x);
+        const absR = Math.abs(rr.y);
+        const yawRate = rr.z;
+        const absY = Math.abs(yawRate);
+        const rotMag = Math.hypot(rr.x, rr.y, rr.z);
+        const accMag = Math.hypot(ua.x, ua.y, ua.z);
+
+        // 1. Shake
+        if (absY > config.shakeThreshold && absY > absP * 1.15) {
+          const sign = Math.sign(yawRate);
+          if (state.shakeSign !== 0 && sign !== state.shakeSign && (now - state.shakePeakMs) < 420) {
+            if (now - state.lastShakeMs > 900) {
+              state.lastShakeMs = now;
+              state.shakeSign = 0;
+              triggerShake();
+            }
+          } else {
+            state.shakeSign = sign;
+            state.shakePeakMs = now;
+          }
+        }
+
+        // 2. Nod
+        if (absP > config.nodThreshold && absY < config.shakeThreshold * 0.85 && absR < 2.2) {
+          if (now - state.lastNodMs > 440 && now - state.lastShakeMs > 550) {
+            state.lastNodMs = now;
+            triggerNod();
+          }
+        }
+
+        // 3. Cheek Tap
+        if (accMag > config.tapThreshold && rotMag < 1.9) {
+          if (now - state.lastTapMs > 1000) {
+            state.lastTapMs = now;
+            triggerTap();
+          }
+        }
+      }
+
+      function connectBridge() {
+        try {
+          const ws = new WebSocket('ws://127.0.0.1:8765');
+          ws.onopen = () => {
+            state.wsConnected = true;
+            updateStatus();
+            ws.send(JSON.stringify({ type: 'ping' }));
+          };
+          ws.onmessage = (ev) => {
+            try { handlePacket(JSON.parse(ev.data)); } catch (_) {}
+          };
+          ws.onclose = () => {
+            state.wsConnected = false;
+            state.airpodsLive = false;
+            updateStatus();
+            setTimeout(connectBridge, 1500);
+          };
+          ws.onerror = () => { try { ws.close(); } catch (_) {} };
+        } catch (_) {
+          setTimeout(connectBridge, 2000);
+        }
+      }
+      connectBridge();
+
+      // Mouse / Touch drag fallback when AirPods aren't connected
+      const drag = { down: false, lx: 0, ly: 0, pitch: 0, yaw: 0, roll: 0, touched: false };
+      canvas.addEventListener('pointerdown', (e) => {
+        drag.down = true;
+        drag.touched = true;
+        drag.lx = e.clientX;
+        drag.ly = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!drag.down) return;
+        const dx = e.clientX - drag.lx;
+        const dy = e.clientY - drag.ly;
+        drag.lx = e.clientX;
+        drag.ly = e.clientY;
+        drag.yaw = Math.max(-1.35, Math.min(1.35, drag.yaw + dx * 0.008));
+        drag.pitch = Math.max(-0.95, Math.min(0.95, drag.pitch + dy * 0.008));
+      });
+      window.addEventListener('pointerup', () => { drag.down = false; });
+
+      function updateStatus() {
+        const live = state.airpodsLive && (performance.now() - state.lastPacketMs) < 2500;
+        if (live) {
+          ui.statusDot.className = 'dot live';
+          ui.statusText.textContent = `AirPods Pro Live · Mirroring Head Motion`;
+          ui.budLabel.textContent = state.bud;
+        } else if (state.wsConnected) {
+          ui.statusDot.className = 'dot wait';
+          ui.statusText.textContent = 'Mac Bridge Connected — Put in AirPods Pro';
+          ui.budLabel.textContent = 'WAIT';
+        } else {
+          ui.statusDot.className = 'dot demo';
+          ui.statusText.textContent = 'Interactive Preview (Drag or click gestures · Bridge offline)';
+          ui.budLabel.textContent = 'SIM';
+        }
+      }
+
+      // ============================================================
+      // 6. Render Helpers & Main Loop
+      // ============================================================
+      const CAM_POS = [0, 0.15, 4.35];
+
+      function drawGlassObject(mesh, modelMat, projMat, pal, time, emissiveBoost, drawContours) {
+        gl.useProgram(glassProg);
+        gl.uniformMatrix4fv(gLoc.uProj, false, projMat);
+        gl.uniformMatrix4fv(gLoc.uModel, false, modelMat);
+        gl.uniform3fv(gLoc.uCamPos, CAM_POS);
+        gl.uniform3fv(gLoc.uCoreColor, pal.core);
+        gl.uniform3fv(gLoc.uRimA, pal.rimA);
+        gl.uniform3fv(gLoc.uRimB, pal.rimB);
+        gl.uniform1f(gLoc.uTime, time);
+        gl.uniform1f(gLoc.uNod, state.nodPulse);
+        gl.uniform1f(gLoc.uShake, state.shakePulse);
+        gl.uniform1f(gLoc.uTap, state.tapPulse);
+        gl.uniform1f(gLoc.uEmissiveBoost, emissiveBoost);
+
+        gl.bindVertexArray(mesh.vao);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
+
+        gl.enable(gl.CULL_FACE);
+        gl.depthMask(false);
+
+        // Pass 0: Interior back faces
+        gl.cullFace(gl.FRONT);
+        gl.uniform1f(gLoc.uPass, 0.0);
+        gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
+
+        // Pass 1: Outer front glass faces
+        gl.cullFace(gl.BACK);
+        gl.uniform1f(gLoc.uPass, 1.0);
+        gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
+
+        // Subtle holographic contour grid hugging the glass
+        if (drawContours && mesh.lineBuf && mesh.lineCount > 0) {
+          gl.useProgram(lineProg);
+          gl.uniformMatrix4fv(lLoc.uProj, false, projMat);
+          gl.uniformMatrix4fv(lLoc.uModel, false, modelMat);
+          const alpha = 0.11 + state.tapPulse * 0.42 + state.nodPulse * 0.15;
+          gl.uniform4f(lLoc.uColor, pal.wire[0], pal.wire[1], pal.wire[2], alpha);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.lineBuf);
+          gl.drawElements(gl.LINES, mesh.lineCount, gl.UNSIGNED_INT, 0);
+        }
+
+        gl.bindVertexArray(null);
+      }
+
+      function drawRing(modelMat, projMat, rgba) {
+        gl.useProgram(lineProg);
+        gl.uniformMatrix4fv(lLoc.uProj, false, projMat);
+        gl.uniformMatrix4fv(lLoc.uModel, false, modelMat);
+        gl.uniform4f(lLoc.uColor, rgba[0], rgba[1], rgba[2], rgba[3]);
+        gl.bindVertexArray(unitRing.vao);
+        gl.drawArrays(gl.LINE_STRIP, 0, unitRing.count);
+        gl.bindVertexArray(null);
+      }
+
+      let lastMs = performance.now();
+      let fpsFrames = 0, fpsLast = performance.now();
+
+      function frame(now) {
+        requestAnimationFrame(frame);
+
+        const dt = Math.min(0.05, (now - lastMs) / 1000);
+        lastMs = now;
+        const t = now * 0.001;
+
+        fpsFrames++;
+        if (now - fpsLast >= 600) {
+          const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
+          const live = state.airpodsLive && (now - state.lastPacketMs) < 2500;
+          ui.hzPill.textContent = live && state.hz > 1 ? `${Math.round(state.hz)} Hz IMU · ${fps} FPS` : `${fps} FPS`;
+          fpsFrames = 0;
+          fpsLast = now;
+          updateStatus();
+        }
+
+        const live = state.airpodsLive && (now - state.lastPacketMs) < 2500;
+        if (!live) {
+          if (!drag.touched) {
+            // Gentle breathing demo sway until user drags or connects AirPods
+            state.targetYaw = Math.sin(t * 0.75) * 0.48;
+            state.targetPitch = Math.sin(t * 1.15) * 0.18;
+            state.targetRoll = Math.sin(t * 0.55) * 0.14;
+          } else {
+            state.targetYaw = drag.yaw;
+            state.targetPitch = drag.pitch;
+            state.targetRoll = drag.roll;
+          }
+        }
+
+        // Smooth interpolation
+        const alpha = 1 - Math.pow(1 - config.smoothing, dt * 60);
+        state.curPitch += (state.targetPitch - state.curPitch) * alpha;
+        state.curYaw += (state.targetYaw - state.curYaw) * alpha;
+        state.curRoll += (state.targetRoll - state.curRoll) * alpha;
+
+        // Decay gesture pulses
+        state.nodPulse = Math.max(0, state.nodPulse - dt * 1.45);
+        state.shakePulse = Math.max(0, state.shakePulse - dt * 1.35);
+        state.tapPulse = Math.max(0, state.tapPulse - dt * 1.25);
+
+        // Update expanding 3D gesture rings
+        for (let i = state.rings.length - 1; i >= 0; i--) {
+          const r = state.rings[i];
+          r.radius += (r.maxRadius - r.radius) * Math.min(1, dt * 5.2);
+          r.life -= dt * 1.3;
+          if (r.life <= 0) state.rings.splice(i, 1);
+        }
+
+        // Update HUD degree readouts
+        const fmtDeg = (rad) => {
+          const d = (rad * 180) / Math.PI;
+          return (d >= 0 ? '+' : '') + d.toFixed(1) + '°';
+        };
+        ui.pitchDeg.textContent = fmtDeg(state.curPitch);
+        ui.yawDeg.textContent = fmtDeg(state.curYaw);
+        ui.rollDeg.textContent = fmtDeg(state.curRoll);
+
+        // ==================== WebGL2 Render ====================
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+        const pal = PALETTES[config.palette];
+        const proj = mat4Perspective(0.68, W / Math.max(H, 1), 0.1, 40.0);
+        const view = mat4Translate(-CAM_POS[0], -CAM_POS[1], -CAM_POS[2]);
+        const viewProj = mat4Mul(proj, view);
+
+        // Gentle vertical float + subtle nod bounce
+        const floatY = Math.sin(t * 1.4) * 0.045 - Math.sin(state.nodPulse * Math.PI) * 0.06;
+        const headRot = mat4Mul(mat4RotY(state.curYaw), mat4Mul(mat4RotX(-state.curPitch), mat4RotZ(state.curRoll)));
+        const headModel = mat4Mul(mat4Translate(0, floatY, 0), headRot);
+
+        // 1. Ambient holographic studio gimbal rings behind/around the head
+        const baseRingMat = mat4Mul(mat4Translate(0, -1.35, 0), mat4Scale(1.45, 1, 1.45));
+        drawRing(baseRingMat, viewProj, [pal.rimA[0], pal.rimA[1], pal.rimA[2], 0.16]);
+        drawRing(mat4Mul(mat4Translate(0, -1.35, 0), mat4Scale(0.92, 1, 0.92)), viewProj, [pal.rimB[0], pal.rimB[1], pal.rimB[2], 0.14]);
+
+        // Live Yaw & Pitch gimbal halos tracking orientation
+        const yawGimbal = mat4Mul(mat4Translate(0, floatY + 0.12, 0), mat4Mul(mat4RotY(state.curYaw), mat4Scale(1.58, 1, 1.58)));
+        drawRing(yawGimbal, viewProj, [pal.rimA[0], pal.rimA[1], pal.rimA[2], 0.22 + state.shakePulse * 0.5]);
+
+        const pitchGimbal = mat4Mul(
+          mat4Translate(0, floatY + 0.12, 0),
+          mat4Mul(headRot, mat4Mul(mat4RotZ(Math.PI / 2), mat4Scale(1.42, 1, 1.42)))
+        );
+        drawRing(pitchGimbal, viewProj, [pal.rimB[0], pal.rimB[1], pal.rimB[2], 0.18 + state.nodPulse * 0.55]);
+
+        // 2. Sculpted floating neck (follows subtle fraction of head tilt for organic poise)
+        const neckRot = mat4Mul(mat4RotY(state.curYaw * 0.35), mat4Mul(mat4RotX(-state.curPitch * 0.25), mat4RotZ(state.curRoll * 0.35)));
+        const neckModel = mat4Mul(mat4Translate(0, floatY - 0.96, -0.06), neckRot);
+        drawGlassObject(neckMesh, neckModel, viewProj, pal, t, 0.0, config.showContours);
+
+        // 3. Main Glowing Glass Head Sculpture
+        drawGlassObject(headMesh, headModel, viewProj, pal, t, 0.0, config.showContours);
+
+        // 4. Subtle luminescent glass visor band (gives instant read of gaze direction)
+        drawGlassObject(visorMesh, headModel, viewProj, pal, t, 0.36 + state.nodPulse * 0.45, false);
+
+        // 5. Left & Right Floating Glass AirPods Pro (active bud glows brighter!)
+        const drawAirPod = (side) => {
+          // side: -1 = viewer's left, +1 = viewer's right
+          const isLeftBud = config.mirror ? (side < 0) : (side > 0);
+          const active = (state.bud === 'LEFT' && isLeftBud) || (state.bud === 'RIGHT' && !isLeftBud) || state.bud === 'PRO';
+          const boost = active ? (0.55 + 0.25 * Math.sin(t * 5.0) + state.tapPulse * 0.5) : 0.18;
+
+          const budPos = mat4Mul(headModel, mat4Translate(side * 0.86, 0.02, -0.04));
+          drawGlassObject(budHeadMesh, budPos, viewProj, pal, t, boost, false);
+
+          const stemLocal = mat4Mul(mat4Translate(side * 0.04, -0.15, 0.05), mat4Mul(mat4RotZ(side * -0.18), mat4RotX(0.28)));
+          drawGlassObject(budStemMesh, mat4Mul(budPos, stemLocal), viewProj, pal, t, boost, false);
+        };
+        drawAirPod(-1);
+        drawAirPod(1);
+
+        // 6. Expanding 3D Gesture Shockwave Halos (additive glow!)
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        for (const r of state.rings) {
+          const rm = mat4Mul(
+            mat4Translate(0, floatY + 0.12, 0),
+            mat4Mul(mat4RotX(r.rotX), mat4Mul(mat4RotZ(r.rotZ), mat4Scale(r.radius, 1, r.radius)))
+          );
+          drawRing(rm, viewProj, [r.color[0], r.color[1], r.color[2], r.life * 0.85]);
+        }
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+
+      // ============================================================
+      // 7. UI Wiring & Keyboard Shortcuts
+      // ============================================================
+      ui.paletteSelect.addEventListener('change', (e) => { config.palette = e.target.value; });
+      ui.recenterBtn.addEventListener('click', recenter);
+      ui.wireBtn.addEventListener('click', () => {
+        config.showContours = !config.showContours;
+        ui.wireBtn.textContent = config.showContours ? 'Contours: ON' : 'Contours: OFF';
+      });
+      ui.tuneBtn.addEventListener('click', () => {
+        ui.tunePanel.classList.toggle('open');
+        ui.tuneBtn.classList.toggle('active');
+      });
+      ui.filmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
+      ui.exitFilmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
+
+      ui.cardNod.addEventListener('click', triggerNod);
+      ui.cardShake.addEventListener('click', triggerShake);
+      ui.cardTap.addEventListener('click', triggerTap);
+
+      ui.mirrorToggle.addEventListener('change', (e) => { config.mirror = e.target.checked; });
+      ui.invertPitch.addEventListener('change', (e) => { config.invertPitch = e.target.checked; });
+      ui.invertYaw.addEventListener('change', (e) => { config.invertYaw = e.target.checked; });
+      ui.invertRoll.addEventListener('change', (e) => { config.invertRoll = e.target.checked; });
+
+      ui.smoothSlider.addEventListener('input', (e) => {
+        config.smoothing = parseFloat(e.target.value);
+        ui.smoothVal.textContent = config.smoothing.toFixed(2);
+      });
+      ui.nodSlider.addEventListener('input', (e) => {
+        config.nodThreshold = parseFloat(e.target.value);
+        ui.nodVal.textContent = config.nodThreshold.toFixed(1);
+      });
+      ui.shakeSlider.addEventListener('input', (e) => {
+        config.shakeThreshold = parseFloat(e.target.value);
+        ui.shakeVal.textContent = config.shakeThreshold.toFixed(1);
+      });
+      ui.tapSlider.addEventListener('input', (e) => {
+        config.tapThreshold = parseFloat(e.target.value);
+        ui.tapVal.textContent = config.tapThreshold.toFixed(2);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
+          e.preventDefault();
+          recenter();
+        } else if (e.key.toLowerCase() === 'h') {
+          document.body.classList.toggle('clean-film');
+        } else if (e.key === '1') {
+          triggerNod();
+        } else if (e.key === '2') {
+          triggerShake();
+        } else if (e.key === '3') {
+          triggerTap();
+        }
+      });
+
+      updateStatus();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

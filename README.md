@@ -12,6 +12,7 @@ A collection of interactive web apps & spatial 3D experiments powered purely by 
 | App | Description | Direct Path |
 |---|---|---|
 | **🎯 3D Target Range** | Glasses-free off-axis 3D protruding targets (a tribute to Johnny Chung Lee's 2007 Wii Remote VR demo). Lean to shift perspective, **quick nod** to fire & shatter into 3D shards, **head shake** to reset waves, **cheek tap** for bullet-time slow-mo, with 3D HRTF spatial audio. | `apps/3d-targets/` |
+| **🧊 Glass Head Visualizer** | Abstract glowing translucent WebGL2 glass sculpture with floating AirPods indicators that mirrors your real-time 3D head orientation and fires reactive light waves & 3D shockwave halos on nods, shakes, and cheek taps. | `apps/glass-head/` |
 | **❄️ Gravity Snow Globe** *(Coming soon)* | Tilt virtual gravity inside a 3D glass terrarium and shake your head to blast physics particles around. | `apps/` |
 | **🖐️ Hands-Free Spatial UI** *(Coming soon)* | Tilt, nod, and shake to navigate floating 3D cards in total darkness. | `apps/` |
 
@@ -24,12 +25,15 @@ airpods-lab/
 ├── index.html               # AirPods Lab web hub (GitHub Pages root)
 ├── run.sh                   # One-command macOS build + launch script
 ├── bridge/                  # Shared native macOS Swift menu-bar bridge
-│   ├── AirPodsBridge.swift  # CMHeadphoneMotionManager -> ws://127.0.0.1:8765
+│   ├── AirPodsBridge.swift  # CMHeadphoneMotionManager -> ws://127.0.0.1:8765 (pure RFC 6455)
 │   ├── Info.plist           # NSMotionUsageDescription
-│   └── build.sh             # Zero-dependency swiftc build + ad-hoc codesign
+│   ├── build.sh             # Zero-dependency swiftc build + ad-hoc codesign
+│   └── test-bridge.py       # Standalone CLI debugger (tests bridge without browser)
 └── apps/
-    └── 3d-targets/
-        └── index.html       # Zero-dependency 3D Off-Axis Target Range
+    ├── 3d-targets/
+    │   └── index.html       # Zero-dependency 3D Off-Axis Target Range
+    └── glass-head/
+        └── index.html       # WebGL2 Glowing Glass Head & Gesture Showcase
 ```
 
 Every app under `apps/` connects automatically to the shared local WebSocket stream (`ws://127.0.0.1:8765`) when the macOS bridge is running, and seamlessly falls back to **Mouse / Trackpad**, **Phone Gyro**, or **Auto Orbit** for visitors without a Mac or AirPods.
@@ -48,7 +52,8 @@ Every app under `apps/` connects automatically to the shared local WebSocket str
 git clone https://github.com/lahirumaramba/airpods-lab.git
 cd airpods-lab
 ./run.sh
-# Or jump straight into 3D Target Range:
+# Or jump straight into a specific app:
+./run.sh glass-head
 ./run.sh 3d-targets
 ```
 
