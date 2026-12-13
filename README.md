@@ -11,8 +11,7 @@ A collection of interactive web apps & spatial 3D experiments powered purely by 
 
 | App | Description | Direct Path |
 |---|---|---|
-| **🎯 3D Target Range (Three.js)** | Off-axis 3D protruding targets with real-time cast shadows, PBR bullseyes on chrome stalks, non-snapping Tilt & Turn AirPods modes, nod-to-shatter 3D shards, shake-to-reset, cheek-tap slow-mo, and 3D HRTF audio. | `apps/3d-targets-three/` |
-| **📐 3D Target Range (Canvas)** | Lightweight zero-dependency Canvas 2D off-axis projection version for comparison. | `apps/3d-targets/` |
+| **🎯 3D Target Range** | Three.js off-axis 3D protruding targets (tribute to Johnny Chung Lee) with real-time cast shadows, PBR bullseyes on chrome stalks, Tilt & Turn AirPods modes, nod-to-shatter 3D shards, shake-to-reset, cheek-tap slow-mo, and 3D HRTF audio. | `apps/3d-targets/` |
 | **🧊 Glass Head Visualizer** | Abstract glowing translucent WebGL2 glass sculpture with floating AirPods indicators that mirrors live 3D head orientation and fires reactive light waves & 3D halos on nods, shakes, and cheek taps. | `apps/glass-head/` |
 
 ---
@@ -23,21 +22,21 @@ A collection of interactive web apps & spatial 3D experiments powered purely by 
 airpods-lab/
 ├── index.html               # AirPods Lab web hub (GitHub Pages root)
 ├── run.sh                   # One-command macOS build + launch script
+├── shared/
+│   └── airpods.js           # Shared AirPods WebSocket client, gestures, Three.js off-axis camera & fullscreen helper
 ├── bridge/                  # Shared native macOS Swift menu-bar bridge
 │   ├── AirPodsBridge.swift  # CMHeadphoneMotionManager -> ws://127.0.0.1:8765 (pure RFC 6455)
 │   ├── Info.plist           # NSMotionUsageDescription
 │   ├── build.sh             # Zero-dependency swiftc build + ad-hoc codesign
 │   └── test-bridge.py       # Standalone CLI debugger (tests bridge without browser)
 └── apps/
-    ├── 3d-targets-three/
-    │   └── index.html       # Three.js Off-Axis 3D Target Range (PBR + Shadows)
     ├── 3d-targets/
-    │   └── index.html       # Canvas 2D Off-Axis 3D Target Range
+    │   └── index.html       # Three.js Off-Axis 3D Target Range (PBR + Shadows)
     └── glass-head/
         └── index.html       # WebGL2 Glowing Glass Head & Gesture Showcase
 ```
 
-Every app under `apps/` connects automatically to the shared local WebSocket stream (`ws://127.0.0.1:8765`) when the macOS bridge is running, and falls back to Mouse/Trackpad or Auto Orbit when offline.
+Every app under `apps/` imports `shared/airpods.js`, auto-connects to the local macOS bridge (`ws://127.0.0.1:8765`), and falls back to Mouse/Trackpad or Auto Orbit when offline.
 
 ---
 
@@ -54,9 +53,8 @@ git clone https://github.com/lahirumaramba/airpods-lab.git
 cd airpods-lab
 ./run.sh
 # Or jump straight into a specific app:
-./run.sh 3d-targets-three
-./run.sh glass-head
 ./run.sh 3d-targets
+./run.sh glass-head
 ```
 
 1. Accept the macOS **Motion & Fitness** permission prompt (`🎧 Lab` appears in your menu bar).
