@@ -58,7 +58,9 @@ final class LocalWebSocketServer {
     private let acceptQueue = DispatchQueue(label: "com.airpodslab.ws.accept", qos: .utility)
     private let writeQueue = DispatchQueue(label: "com.airpodslab.ws.write", qos: .userInteractive)
     private var serverFD: Int32 = -1
-    private var clientFDs: Set<Int32> = []
+    // Keyed by unique monotonic client ID so a recycled FD can never collide with an older reader
+    private var clients: [UInt64: Int32] = [:]
+    private var nextClientID: UInt64 = 1
     private var isStopped = false
 
     var onClientCountChanged: ((Int) -> Void)?
@@ -124,28 +126,29 @@ final class LocalWebSocketServer {
         }
         writeQueue.async { [weak self] in
             guard let self else { return }
-            for fd in self.clientFDs {
+            for (_, fd) in self.clients {
                 Darwin.shutdown(fd, SHUT_RDWR)
-                Darwin.close(fd)
             }
-            self.clientFDs.removeAll()
+            self.clients.removeAll()
         }
     }
 
     func broadcast(_ payload: Data) {
         let frame = Self.makeFrame(opcode: 0x1, payload: payload)
         writeQueue.async { [weak self] in
-            guard let self, !self.clientFDs.isEmpty else { return }
-            var dead: [Int32] = []
-            for fd in self.clientFDs {
+            guard let self, !self.clients.isEmpty else { return }
+            var deadIDs: [UInt64] = []
+            for (id, fd) in self.clients {
                 if !Self.writeAll(fd: fd, data: frame) {
-                    dead.append(fd)
+                    deadIDs.append(id)
                 }
             }
-            if !dead.isEmpty {
-                for fd in dead {
-                    self.clientFDs.remove(fd)
-                    Darwin.close(fd)
+            if !deadIDs.isEmpty {
+                for id in deadIDs {
+                    if let fd = self.clients.removeValue(forKey: id) {
+                        // Signal EOF to the reader thread; reader thread owns Darwin.close(fd)
+                        Darwin.shutdown(fd, SHUT_RDWR)
+                    }
                 }
                 self.notifyClientCountLocked()
             }
@@ -165,12 +168,16 @@ final class LocalWebSocketServer {
             }
             if clientFD < 0 {
                 if isStopped { break }
+                if errno == EINTR { continue }
                 continue
             }
 
             var yes: Int32 = 1
             setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
             setsockopt(clientFD, IPPROTO_TCP, TCP_NODELAY, &yes, socklen_t(MemoryLayout<Int32>.size))
+            // Keep write calls from stalling indefinitely if a tab is suspended
+            var sndTimeout = timeval(tv_sec: 2, tv_usec: 0)
+            setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &sndTimeout, socklen_t(MemoryLayout<timeval>.size))
 
             DispatchQueue.global(qos: .userInteractive).async { [weak self] in
                 self?.handleClient(fd: clientFD)
@@ -184,23 +191,26 @@ final class LocalWebSocketServer {
             return
         }
 
-        writeQueue.async { [weak self] in
-            guard let self else { return }
-            self.clientFDs.insert(fd)
-            print("[WS] Browser connected (\(self.clientFDs.count) active)")
+        var assignedID: UInt64 = 0
+        writeQueue.sync {
+            assignedID = self.nextClientID
+            self.nextClientID &+= 1
+            self.clients[assignedID] = fd
+            print("[WS] Browser connected #\(assignedID) (\(self.clients.count) active)")
             self.notifyClientCountLocked()
         }
 
-        readClientFrames(fd: fd)
+        readClientFrames(fd: fd, clientID: assignedID)
 
-        writeQueue.async { [weak self] in
-            guard let self else { return }
-            if self.clientFDs.remove(fd) != nil {
-                Darwin.close(fd)
-                print("[WS] Browser disconnected (\(self.clientFDs.count) active)")
+        // Single owner removes from active map first, then closes fd cleanly
+        writeQueue.sync {
+            let removed = self.clients.removeValue(forKey: assignedID) != nil
+            if removed {
+                print("[WS] Browser disconnected #\(assignedID) (\(self.clients.count) active)")
                 self.notifyClientCountLocked()
             }
         }
+        Darwin.close(fd)
     }
 
     private func performHandshake(fd: Int32) -> Bool {
@@ -210,6 +220,7 @@ final class LocalWebSocketServer {
 
         while reqData.count < 16384 {
             let n = Darwin.read(fd, &buf, buf.count)
+            if n < 0 && errno == EINTR { continue }
             if n <= 0 { return false }
             reqData.append(contentsOf: buf[0..<n])
             if reqData.range(of: marker) != nil { break }
@@ -245,7 +256,7 @@ final class LocalWebSocketServer {
         return Self.writeAll(fd: fd, data: Data(response.utf8))
     }
 
-    private func readClientFrames(fd: Int32) {
+    private func readClientFrames(fd: Int32, clientID: UInt64) {
         while !isStopped {
             guard let header = Self.readExact(fd: fd, count: 2) else { break }
             let opcode = header[0] & 0x0F
@@ -281,12 +292,11 @@ final class LocalWebSocketServer {
             }
 
             if opcode == 0x8 {
-                // Close frame
                 break
             } else if opcode == 0x9 {
-                // Ping -> reply with Pong
                 let pong = Self.makeFrame(opcode: 0xA, payload: Data(payload))
-                writeQueue.async {
+                writeQueue.async { [weak self] in
+                    guard let self, self.clients[clientID] == fd else { return }
                     _ = Self.writeAll(fd: fd, data: pong)
                 }
             } else if opcode == 0x1 {
@@ -301,7 +311,7 @@ final class LocalWebSocketServer {
     }
 
     private func notifyClientCountLocked() {
-        let count = clientFDs.count
+        let count = clients.count
         DispatchQueue.main.async { [weak self] in
             self?.onClientCountChanged?(count)
         }
@@ -315,6 +325,7 @@ final class LocalWebSocketServer {
                 guard let base = raw.baseAddress else { return -1 }
                 return Darwin.read(fd, base.advanced(by: offset), count - offset)
             }
+            if n < 0 && errno == EINTR { continue }
             if n <= 0 { return nil }
             offset += n
         }
@@ -328,6 +339,7 @@ final class LocalWebSocketServer {
             guard let base = raw.baseAddress else { return false }
             while offset < total {
                 let n = Darwin.write(fd, base.advanced(by: offset), total - offset)
+                if n < 0 && errno == EINTR { continue }
                 if n <= 0 { return false }
                 offset += n
             }
@@ -371,7 +383,10 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
     }()
 
     private let wsServer = LocalWebSocketServer(port: 8765)
-    private let encoder = JSONEncoder()
+    // Separate encoders per thread because Foundation.JSONEncoder is not thread-safe
+    private let motionEncoder = JSONEncoder()
+    private let mainEncoder = JSONEncoder()
+    private let stateLock = NSLock()
 
     private var statusItem: NSStatusItem!
     private var statusMenuItem: NSMenuItem!
@@ -459,14 +474,21 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
         NSApplication.shared.terminate(nil)
     }
 
+    private func readSnapshot() -> (connected: Bool, hz: Double, clients: Int, serverText: String) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return (isAirPodsConnected, currentHz, activeClientCount, serverStatusText)
+    }
+
     private func refreshMenuUI() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let connectedLabel = self.isAirPodsConnected ? "AirPods: Connected & Streaming" : "AirPods: Put in AirPods Pro (or disable Ear Detection)"
+            let snap = self.readSnapshot()
+            let connectedLabel = snap.connected ? "AirPods: Connected & Streaming" : "AirPods: Put in AirPods Pro (or disable Ear Detection)"
             self.statusMenuItem.title = connectedLabel
-            self.clientsMenuItem.title = "Browser clients: \(self.activeClientCount) (\(self.serverStatusText))"
-            self.rateMenuItem.title = String(format: "Stream rate: %.0f Hz", self.currentHz)
-            self.statusItem.button?.title = self.isAirPodsConnected ? "🎧 Lab ●" : "🎧 Lab"
+            self.clientsMenuItem.title = "Browser clients: \(snap.clients) (\(snap.serverText))"
+            self.rateMenuItem.title = String(format: "Stream rate: %.0f Hz", snap.hz)
+            self.statusItem.button?.title = snap.connected ? "🎧 Lab ●" : "🎧 Lab"
         }
     }
 
@@ -475,14 +497,18 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
     private func startServer() {
         wsServer.onClientCountChanged = { [weak self] count in
             guard let self else { return }
+            self.stateLock.lock()
             self.activeClientCount = count
+            self.stateLock.unlock()
             self.refreshMenuUI()
             self.sendStatusPacket()
         }
 
         wsServer.onServerStatusChanged = { [weak self] status in
             guard let self else { return }
+            self.stateLock.lock()
             self.serverStatusText = status
+            self.stateLock.unlock()
             self.refreshMenuUI()
         }
 
@@ -495,7 +521,9 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
         do {
             try wsServer.start()
         } catch {
+            stateLock.lock()
             serverStatusText = "ERROR: \(error.localizedDescription)"
+            stateLock.unlock()
             print("[Bridge] Failed to start WebSocket server: \(error)")
             refreshMenuUI()
         }
@@ -543,18 +571,27 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
             }
             guard let motion else { return }
 
-            if !self.isAirPodsConnected {
-                self.isAirPodsConnected = true
-                self.refreshMenuUI()
-            }
-
+            var needsUIUpdate = false
+            var hzValue: Double = 0
             self.sampleCount += 1
             let now = Date()
             let dt = now.timeIntervalSince(self.lastRateCheck)
+
+            self.stateLock.lock()
+            if !self.isAirPodsConnected {
+                self.isAirPodsConnected = true
+                needsUIUpdate = true
+            }
             if dt >= 1.0 {
                 self.currentHz = Double(self.sampleCount) / dt
                 self.sampleCount = 0
                 self.lastRateCheck = now
+                needsUIUpdate = true
+            }
+            hzValue = self.currentHz
+            self.stateLock.unlock()
+
+            if needsUIUpdate {
                 self.refreshMenuUI()
             }
 
@@ -564,7 +601,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
                 timestamp: motion.timestamp,
                 connected: true,
                 sensorLocation: self.sensorLocationString(motion.sensorLocation),
-                hz: self.currentHz,
+                hz: hzValue,
                 attitude: AttitudePayload(
                     pitch: motion.attitude.pitch,
                     roll: motion.attitude.roll,
@@ -588,7 +625,7 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
                 )
             )
 
-            if let data = try? self.encoder.encode(packet) {
+            if let data = try? self.motionEncoder.encode(packet) {
                 self.wsServer.broadcast(data)
             }
         }
@@ -601,15 +638,16 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
     }
 
     private func sendStatusPacket() {
+        let snap = readSnapshot()
         let status = StatusPacket(
             type: "status",
-            bridgeVersion: "1.1.0",
-            airpodsConnected: isAirPodsConnected,
+            bridgeVersion: "1.2.0",
+            airpodsConnected: snap.connected,
             motionAvailable: motionManager.isDeviceMotionAvailable,
             authStatus: authStatusString(),
-            clients: activeClientCount
+            clients: snap.clients
         )
-        if let data = try? encoder.encode(status) {
+        if let data = try? mainEncoder.encode(status) {
             wsServer.broadcast(data)
         }
     }
@@ -618,15 +656,19 @@ final class BridgeAppDelegate: NSObject, NSApplicationDelegate, CMHeadphoneMotio
 
     func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
         print("[Motion] AirPods connected!")
+        stateLock.lock()
         isAirPodsConnected = true
+        stateLock.unlock()
         refreshMenuUI()
         sendStatusPacket()
     }
 
     func headphoneMotionManagerDidDisconnect(_ manager: CMHeadphoneMotionManager) {
         print("[Motion] AirPods disconnected.")
+        stateLock.lock()
         isAirPodsConnected = false
         currentHz = 0
+        stateLock.unlock()
         refreshMenuUI()
         sendStatusPacket()
     }

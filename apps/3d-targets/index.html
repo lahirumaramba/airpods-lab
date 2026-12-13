@@ -339,6 +339,9 @@
         <button class="btn" id="audioBtn" title="Toggle 3D Spatial Audio">Audio: ON</button>
         <button class="btn" id="settingsBtn" title="Tune tracking & gestures">Tune</button>
         <button class="btn" id="filmBtn" title="Hide HUD for clean video recording (H)">Clean Film</button>
+        <button class="btn" id="fsBtn" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen" style="padding:7px 9px;">
+          <svg id="fsIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
       </div>
     </div>
 
@@ -368,7 +371,7 @@
       </div>
       <div class="toggle-row">
         <span>Invert Horizontal (X)</span>
-        <input type="checkbox" id="invertX" />
+        <input type="checkbox" id="invertX" checked />
       </div>
       <div class="toggle-row">
         <span>Invert Vertical (Y)</span>
@@ -396,7 +399,7 @@
 
     <div class="hints" id="hintsBox">
       <div><strong style="color:#fff;">AirPods:</strong> Lean/tilt to shift 3D view · <b>Quick Nod</b> fire · <b>Head Shake</b> reset wave · <b>Cheek Tap</b> slow-mo</div>
-      <div style="margin-top:4px;"><strong style="color:#fff;">Mouse/Keys:</strong> Move eye · <b>Click</b> fire · <kbd>X</kbd> shake wave · <kbd>Shift</kbd> slow-mo · <kbd>Space</kbd> recenter · <kbd>H</kbd> film mode</div>
+      <div style="margin-top:4px;"><strong style="color:#fff;">Mouse/Keys:</strong> Move eye · <b>Click</b> fire · <kbd>X</kbd> shake wave · <kbd>Shift</kbd> slow-mo · <kbd>Space</kbd> recenter · <kbd>F</kbd> fullscreen · <kbd>H</kbd> film mode</div>
     </div>
   </div>
 
@@ -425,6 +428,8 @@
         settingsBtn: document.getElementById('settingsBtn'),
         settingsPanel: document.getElementById('settingsPanel'),
         filmBtn: document.getElementById('filmBtn'),
+        fsBtn: document.getElementById('fsBtn'),
+        fsIcon: document.getElementById('fsIcon'),
         exitFilmBtn: document.getElementById('exitFilmBtn'),
         gestureToast: document.getElementById('gestureToast'),
         scopeTitle: document.getElementById('scopeTitle'),
@@ -476,7 +481,7 @@
         nodThreshold: 2.1,
         shakeThreshold: 2.6,
         tapThreshold: 0.75,
-        invertX: false,
+        invertX: true,
         invertY: false,
         enableTap: true,
         audioEnabled: true,
@@ -801,30 +806,46 @@
 
       // WebSocket auto-connector to local macOS bridge
       let ws = null;
+      let reconnectTimer = null;
+      function scheduleReconnect(delayMs) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connectBridge();
+        }, delayMs);
+      }
       function connectBridge() {
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
         try {
-          ws = new WebSocket('ws://127.0.0.1:8765');
-          ws.onopen = () => {
+          const sock = new WebSocket('ws://127.0.0.1:8765');
+          ws = sock;
+          sock.onopen = () => {
+            if (sock !== ws) return;
             sensor.wsConnected = true;
             updateStatusBanner();
-            ws.send(JSON.stringify({ type: 'ping' }));
+            try { sock.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
           };
-          ws.onmessage = (ev) => {
+          sock.onmessage = (ev) => {
+            if (sock !== ws) return;
             try {
               processAirPodsPacket(JSON.parse(ev.data));
             } catch (_) {}
           };
-          ws.onclose = () => {
+          sock.onclose = () => {
+            if (sock !== ws) return;
+            ws = null;
             sensor.wsConnected = false;
             sensor.airpodsLive = false;
             updateStatusBanner();
-            setTimeout(connectBridge, 1600);
+            scheduleReconnect(1000);
           };
-          ws.onerror = () => {
-            try { ws.close(); } catch (_) {}
+          sock.onerror = () => {
+            if (sock !== ws) return;
+            try { sock.close(); } catch (_) {}
           };
         } catch (_) {
-          setTimeout(connectBridge, 2000);
+          scheduleReconnect(1500);
         }
       }
       connectBridge();
@@ -884,6 +905,8 @@
           recenterAirPods();
         } else if (e.key.toLowerCase() === 'h') {
           toggleFilmMode();
+        } else if (e.key.toLowerCase() === 'f') {
+          toggleFullscreen();
         } else if (e.key.toLowerCase() === 'x') {
           triggerShakeReset();
         } else if (e.key === 'Shift') {
@@ -1395,7 +1418,7 @@
       // ============================================================
       function activeTrackingMode() {
         if (config.mode !== 'auto') return config.mode;
-        if (sensor.airpodsLive && (performance.now() - sensor.lastPacketMs) < 2500) {
+        if (sensor.lastPacketMs > 0 && (performance.now() - sensor.lastPacketMs) < 6000) {
           return 'airpods-head';
         }
         return 'mouse';
@@ -1698,6 +1721,28 @@
         document.body.classList.toggle('clean-film');
       }
 
+      const FS_EXPAND_SVG = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      const FS_EXIT_SVG = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      function toggleFullscreen() {
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fsEl) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+      }
+      function syncFsIcon() {
+        const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        ui.fsIcon.innerHTML = active ? FS_EXIT_SVG : FS_EXPAND_SVG;
+        ui.fsBtn.classList.toggle('active', active);
+        resize();
+      }
+      document.addEventListener('fullscreenchange', syncFsIcon);
+      document.addEventListener('webkitfullscreenchange', syncFsIcon);
+
       ui.modeSelect.addEventListener('change', (e) => {
         config.mode = e.target.value;
         if (config.mode === 'phone') enablePhoneGyro();
@@ -1723,6 +1768,7 @@
 
       ui.filmBtn.addEventListener('click', toggleFilmMode);
       ui.exitFilmBtn.addEventListener('click', toggleFilmMode);
+      ui.fsBtn.addEventListener('click', toggleFullscreen);
 
       ui.gainSlider.addEventListener('input', (e) => {
         config.gain = parseFloat(e.target.value);

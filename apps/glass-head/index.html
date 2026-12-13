@@ -358,6 +358,9 @@
         <button class="btn" id="wireBtn" title="Toggle holographic contour mesh">Contours: ON</button>
         <button class="btn" id="tuneBtn">Tune</button>
         <button class="btn" id="filmBtn" title="Hide UI for clean filming (H)">Clean Film</button>
+        <button class="btn" id="fsBtn" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen" style="padding:7px 9px;">
+          <svg id="fsIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
       </div>
     </div>
 
@@ -460,6 +463,8 @@
         tuneBtn: document.getElementById('tuneBtn'),
         tunePanel: document.getElementById('tunePanel'),
         filmBtn: document.getElementById('filmBtn'),
+        fsBtn: document.getElementById('fsBtn'),
+        fsIcon: document.getElementById('fsIcon'),
         exitFilmBtn: document.getElementById('exitFilmBtn'),
         gestureBanner: document.getElementById('gestureBanner'),
         pitchDeg: document.getElementById('pitchDeg'),
@@ -1201,26 +1206,45 @@
         }
       }
 
+      let ws = null;
+      let reconnectTimer = null;
+      function scheduleReconnect(delayMs) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connectBridge();
+        }, delayMs);
+      }
       function connectBridge() {
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
         try {
-          const ws = new WebSocket('ws://127.0.0.1:8765');
-          ws.onopen = () => {
+          const sock = new WebSocket('ws://127.0.0.1:8765');
+          ws = sock;
+          sock.onopen = () => {
+            if (sock !== ws) return;
             state.wsConnected = true;
             updateStatus();
-            ws.send(JSON.stringify({ type: 'ping' }));
+            try { sock.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
           };
-          ws.onmessage = (ev) => {
+          sock.onmessage = (ev) => {
+            if (sock !== ws) return;
             try { handlePacket(JSON.parse(ev.data)); } catch (_) {}
           };
-          ws.onclose = () => {
+          sock.onclose = () => {
+            if (sock !== ws) return;
+            ws = null;
             state.wsConnected = false;
             state.airpodsLive = false;
             updateStatus();
-            setTimeout(connectBridge, 1500);
+            scheduleReconnect(1000);
           };
-          ws.onerror = () => { try { ws.close(); } catch (_) {} };
+          sock.onerror = () => {
+            if (sock !== ws) return;
+            try { sock.close(); } catch (_) {}
+          };
         } catch (_) {
-          setTimeout(connectBridge, 2000);
+          scheduleReconnect(1500);
         }
       }
       connectBridge();
@@ -1466,8 +1490,31 @@
         ui.tunePanel.classList.toggle('open');
         ui.tuneBtn.classList.toggle('active');
       });
+      const FS_EXPAND_SVG = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      const FS_EXIT_SVG = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>';
+      function toggleFullscreen() {
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fsEl) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+      }
+      function syncFsIcon() {
+        const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        ui.fsIcon.innerHTML = active ? FS_EXIT_SVG : FS_EXPAND_SVG;
+        ui.fsBtn.classList.toggle('active', active);
+        resize();
+      }
+      document.addEventListener('fullscreenchange', syncFsIcon);
+      document.addEventListener('webkitfullscreenchange', syncFsIcon);
+
       ui.filmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
       ui.exitFilmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
+      ui.fsBtn.addEventListener('click', toggleFullscreen);
 
       ui.cardNod.addEventListener('click', triggerNod);
       ui.cardShake.addEventListener('click', triggerShake);
@@ -1501,6 +1548,8 @@
           recenter();
         } else if (e.key.toLowerCase() === 'h') {
           document.body.classList.toggle('clean-film');
+        } else if (e.key.toLowerCase() === 'f') {
+          toggleFullscreen();
         } else if (e.key === '1') {
           triggerNod();
         } else if (e.key === '2') {
