@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>AirPods Lab — 3D Target Range (Three.js)</title>
+  <style>
+    :root {
+      --bg: #04060b;
+      --panel: rgba(10, 14, 24, 0.78);
+      --border: rgba(255, 255, 255, 0.13);
+      --text: #f1f5f9;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    #viewport canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Crisp screen-plane bezel frame at z=0 */
+    #bezelFrame {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      box-shadow: inset 0 0 24px rgba(56, 189, 248, 0.08);
+    }
+
+    /* Center gaze reticle */
+    #reticle {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: 0.55;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    #reticle.locked {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1.3);
+    }
+
+    /* Depth tag floating over locked target */
+    #depthTag {
+      position: fixed;
+      pointer-events: none;
+      padding: 4px 10px;
+      border-radius: 7px;
+      background: rgba(5, 9, 18, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.8);
+      color: #bae6fd;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      transform: translate(-50%, -100%);
+      opacity: 0;
+      transition: opacity 0.1s;
+      white-space: nowrap;
+    }
+    #depthTag.protruding {
+      border-color: rgba(251, 113, 133, 0.85);
+      color: #fda4af;
+    }
+    body.clean-film #depthTag { opacity: 0 !important; }
+
+    /* HUD */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+    body.clean-film #hud { opacity: 0; }
+
+    .top-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+      max-width: 100%;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 8px currentColor;
+      flex-shrink: 0;
+    }
+    .dot.live { background: var(--ok); color: var(--ok); }
+    .dot.wait { background: var(--warn); color: var(--warn); }
+    .dot.demo { background: var(--accent); color: var(--accent); }
+
+    button.btn, select.btn, a.btn {
+      pointer-events: auto;
+      appearance: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 9px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    button.btn:hover, select.btn:hover, a.btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.26);
+    }
+    button.btn:active { transform: scale(0.97); }
+    button.btn.active {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(56, 189, 248, 0.7);
+      color: #e0f2fe;
+    }
+
+    .stats {
+      font-variant-numeric: tabular-nums;
+      gap: 10px;
+      color: var(--muted);
+    }
+    .stats strong { color: var(--text); font-weight: 600; }
+
+    #gestureToast {
+      position: absolute;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      padding: 6px 15px;
+      border-radius: 999px;
+      background: rgba(10, 16, 28, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      color: #e0f2fe;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      pointer-events: none;
+    }
+    #gestureToast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Settings Drawer */
+    #settingsPanel {
+      position: absolute;
+      top: 56px;
+      right: 12px;
+      width: 286px;
+      max-height: calc(100vh - 84px);
+      overflow-y: auto;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(8, 12, 22, 0.94);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      pointer-events: auto;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12px;
+    }
+    #settingsPanel.open { display: flex; }
+
+    .setting-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .setting-row label {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+    .setting-row label span {
+      color: var(--text);
+      font-family: ui-monospace, monospace;
+    }
+    .setting-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .toggle-row input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+    /* Bottom Telemetry + Hints */
+    .telemetry-card {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      width: 248px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      pointer-events: auto;
+    }
+    .telemetry-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 5px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    #scope {
+      width: 100%;
+      height: 46px;
+      display: block;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.35);
+    }
+    .telemetry-readout {
+      margin-top: 5px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      font-size: 10.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+    }
+    .telemetry-readout span b { color: var(--text); }
+
+    .hints {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      padding: 8px 11px;
+      border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+      pointer-events: auto;
+      max-width: 310px;
+    }
+    .hints kbd {
+      display: inline-block;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+      font-family: ui-monospace, monospace;
+      font-size: 10px;
+    }
+
+    #exitFilmBtn {
+      position: fixed;
+      bottom: 12px;
+      right: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      z-index: 30;
+    }
+    body.clean-film:hover #exitFilmBtn { opacity: 0.8; pointer-events: auto; }
+
+    #slowMoVignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at center, transparent 48%, rgba(56, 189, 248, 0.25) 100%);
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    #slowMoVignette.active { opacity: 1; }
+
+    @media (max-width: 720px) {
+      .telemetry-card, .hints { display: none; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="bezelFrame"></div>
+  <div id="slowMoVignette"></div>
+
+  <svg id="reticle" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.6">
+    <line x1="12" y1="2" x2="12" y2="8" />
+    <line x1="12" y1="16" x2="12" y2="22" />
+    <line x1="2" y1="12" x2="8" y2="12" />
+    <line x1="16" y1="12" x2="22" y2="12" />
+  </svg>
+  <div id="depthTag">+24 cm OUT OF SCREEN</div>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="pill-group">
+        <a href="../../" class="btn">← Lab</a>
+        <div class="pill">
+          <span class="dot demo" id="statusDot"></span>
+          <span id="statusText">Mouse Mode · Waiting for Bridge</span>
+        </div>
+        <div class="pill stats">
+          <span>SCORE <strong id="scoreVal">0</strong></span>
+          <span>WAVE <strong id="waveVal">1</strong></span>
+          <span>LEFT <strong id="leftVal">0</strong></span>
+        </div>
+      </div>
+
+      <div class="pill-group">
+        <select id="modeSelect" class="btn" title="Head Tracking Mapping">
+          <option value="auto">Auto (AirPods: Tilt)</option>
+          <option value="airpods-tilt">AirPods: Tilt (Roll+Pitch)</option>
+          <option value="airpods-turn">AirPods: Turn (Yaw+Pitch)</option>
+          <option value="airpods-camera">AirPods: Taped to Camera</option>
+          <option value="mouse">Mouse / Trackpad</option>
+          <option value="orbit">Auto Orbit Showcase</option>
+        </select>
+
+        <button class="btn" id="recenterBtn" title="Zero resting head angle (Space)">Recenter</button>
+        <button class="btn" id="settingsBtn" title="Theme, audio, sensitivity & axes">Tune</button>
+        <button class="btn" id="filmBtn" title="Hide HUD for clean filming (H)">Film</button>
+        <button class="btn" id="fsBtn" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen" style="padding:6px 8px;">
+          <svg id="fsIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="gestureToast">NOD HIT</div>
+
+    <div id="settingsPanel">
+      <div style="font-weight:600; font-size:12.5px; color:#fff;">Three.js Scene &amp; AirPods Tuning</div>
+      <div class="setting-row">
+        <label>Visual Theme</label>
+        <select id="themeSelect" class="btn" style="width:100%;">
+          <option value="johnny">Classic Johnny Lee (Shadows)</option>
+          <option value="neon">Neon Dark Chamber</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <label>Parallax Gain <span id="gainVal">2.10x</span></label>
+        <input type="range" id="gainSlider" min="0.6" max="4.0" step="0.05" value="2.10" />
+      </div>
+      <div class="setting-row">
+        <label>Responsiveness <span id="smoothVal">0.46</span></label>
+        <input type="range" id="smoothSlider" min="0.10" max="0.90" step="0.02" value="0.46" />
+      </div>
+      <div class="setting-row">
+        <label>Nod Threshold (rad/s) <span id="nodVal">2.0</span></label>
+        <input type="range" id="nodSlider" min="0.8" max="4.5" step="0.1" value="2.0" />
+      </div>
+      <div class="setting-row">
+        <label>Shake Threshold (rad/s) <span id="shakeVal">2.5</span></label>
+        <input type="range" id="shakeSlider" min="1.0" max="5.5" step="0.1" value="2.5" />
+      </div>
+      <div class="setting-row">
+        <label>Cheek Tap Slow-Mo (G) <span id="tapVal">0.75</span></label>
+        <input type="range" id="tapSlider" min="0.3" max="2.0" step="0.05" value="0.75" />
+      </div>
+      <div class="toggle-row">
+        <span>Invert Horizontal (X)</span>
+        <input type="checkbox" id="invertX" checked />
+      </div>
+      <div class="toggle-row">
+        <span>Invert Vertical (Y)</span>
+        <input type="checkbox" id="invertY" />
+      </div>
+      <div class="toggle-row">
+        <span>3D Spatial Audio (HRTF)</span>
+        <input type="checkbox" id="audioToggle" checked />
+      </div>
+      <div class="toggle-row">
+        <span>Cheek-Tap Slow-Mo</span>
+        <input type="checkbox" id="enableTap" checked />
+      </div>
+      <button class="btn" id="newWaveBtn" style="margin-top:2px; justify-content:center;">Spawn Fresh Wave (X)</button>
+    </div>
+
+    <div class="telemetry-card">
+      <div class="telemetry-header">
+        <span id="scopeTitle">THREE.JS OFF-AXIS IMU</span>
+        <span id="hzBadge">60 FPS</span>
+      </div>
+      <canvas id="scope" width="228" height="46"></canvas>
+      <div class="telemetry-readout">
+        <span>EX <b id="exOut">+0.00</b></span>
+        <span>EY <b id="eyOut">+0.00</b></span>
+        <span>EZ <b id="ezOut">2.35</b></span>
+      </div>
+    </div>
+
+    <div class="hints">
+      <div><strong style="color:#fff;">Tip:</strong> Use <b>Tilt (Roll+Pitch)</b> to lean while looking straight, or <b>Turn (Yaw+Pitch)</b> for wide sweeps — zero snap-back.</div>
+      <div style="margin-top:3px;"><kbd>Space</kbd> recenter · <kbd>X</kbd> reset wave · <kbd>F</kbd> fullscreen · <kbd>H</kbd> film mode</div>
+    </div>
+  </div>
+
+  <button class="btn" id="exitFilmBtn">Show HUD (H)</button>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ============================================================
+    // 1. UI Refs & Configuration
+    // ============================================================
+    const viewport = document.getElementById('viewport');
+    const scopeCanvas = document.getElementById('scope');
+    const sctx = scopeCanvas.getContext('2d');
+    const reticleEl = document.getElementById('reticle');
+    const depthTagEl = document.getElementById('depthTag');
+    const slowMoVignette = document.getElementById('slowMoVignette');
+
+    const ui = {
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      scoreVal: document.getElementById('scoreVal'),
+      waveVal: document.getElementById('waveVal'),
+      leftVal: document.getElementById('leftVal'),
+      modeSelect: document.getElementById('modeSelect'),
+      themeSelect: document.getElementById('themeSelect'),
+      recenterBtn: document.getElementById('recenterBtn'),
+      settingsBtn: document.getElementById('settingsBtn'),
+      settingsPanel: document.getElementById('settingsPanel'),
+      filmBtn: document.getElementById('filmBtn'),
+      exitFilmBtn: document.getElementById('exitFilmBtn'),
+      fsBtn: document.getElementById('fsBtn'),
+      fsIcon: document.getElementById('fsIcon'),
+      gestureToast: document.getElementById('gestureToast'),
+      scopeTitle: document.getElementById('scopeTitle'),
+      hzBadge: document.getElementById('hzBadge'),
+      exOut: document.getElementById('exOut'),
+      eyOut: document.getElementById('eyOut'),
+      ezOut: document.getElementById('ezOut'),
+      gainSlider: document.getElementById('gainSlider'),
+      gainVal: document.getElementById('gainVal'),
+      smoothSlider: document.getElementById('smoothSlider'),
+      smoothVal: document.getElementById('smoothVal'),
+      nodSlider: document.getElementById('nodSlider'),
+      nodVal: document.getElementById('nodVal'),
+      shakeSlider: document.getElementById('shakeSlider'),
+      shakeVal: document.getElementById('shakeVal'),
+      tapSlider: document.getElementById('tapSlider'),
+      tapVal: document.getElementById('tapVal'),
+      invertX: document.getElementById('invertX'),
+      invertY: document.getElementById('invertY'),
+      audioToggle: document.getElementById('audioToggle'),
+      enableTap: document.getElementById('enableTap'),
+      newWaveBtn: document.getElementById('newWaveBtn'),
+    };
+
+    const ROOM_DEPTH = 3.4; // extends from z=0 back to z=-3.4
+    const BASE_EYE_Z = 2.35;
+
+    const config = {
+      mode: 'auto',
+      theme: 'johnny',
+      gain: 2.10,
+      smoothing: 0.46, // Snappier, near-zero lag response!
+      nodThreshold: 2.0,
+      shakeThreshold: 2.5,
+      tapThreshold: 0.75,
+      invertX: true,
+      invertY: false,
+      audioEnabled: true,
+      enableTap: true,
+    };
+
+    // ============================================================
+    // 2. Three.js Renderer, Scene, Off-Axis Camera & Lighting
+    // ============================================================
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    viewport.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060b);
+    scene.fog = new THREE.Fog(0x04060b, 3.8, 9.5);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 40);
+
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    let ASPECT = W / Math.max(H, 1);
+
+    // Lighting rig designed to cast dramatic depth-cue shadows onto walls & floor
+    const ambientLight = new THREE.AmbientLight(0xb8c8e8, 0.55);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.SpotLight(0xffffff, 24, 14, Math.PI * 0.48, 0.45, 1.35);
+    keyLight.position.set(1.2, 1.9, 2.5);
+    keyLight.target.position.set(0, -0.2, -1.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 10;
+    scene.add(keyLight);
+    scene.add(keyLight.target);
+
+    const rimLight = new THREE.PointLight(0x38bdf8, 6.5, 9, 1.5);
+    rimLight.position.set(-1.6, 0.8, 1.3);
+    scene.add(rimLight);
+
+    const backGlow = new THREE.PointLight(0xf43f5e, 3.2, 8, 1.6);
+    backGlow.position.set(0, -0.5, -2.6);
+    scene.add(backGlow);
+
+    // ============================================================
+    // 3. Procedural Crisp Textures (Room Grid + Bullseye Disc)
+    // ============================================================
+    function makeGridTexture(lineColor, bgColor, cellsX, cellsY) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext('2d');
+      g.fillStyle = bgColor;
+      g.fillRect(0, 0, 512, 512);
+      g.strokeStyle = lineColor;
+      g.lineWidth = 3;
+      const stepX = 512 / cellsX;
+      const stepY = 512 / cellsY;
+      for (let i = 0; i <= cellsX; i++) {
+        g.beginPath(); g.moveTo(i * stepX, 0); g.lineTo(i * stepX, 512); g.stroke();
+      }
+      for (let j = 0; j <= cellsY; j++) {
+        g.beginPath(); g.moveTo(0, j * stepY); g.lineTo(512, j * stepY); g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 8;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function makeBullseyeTexture(themeName) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const g = c.getContext('2d');
+      const cx = 256, cy = 256;
+      const rings = themeName === 'neon'
+        ? ['#f43f5e', '#0f172a', '#38bdf8', '#0f172a', '#facc15']
+        : ['#e11d48', '#f8fafc', '#e11d48', '#f8fafc', '#e11d48'];
+      const radii = [256, 204, 152, 100, 48];
+      radii.forEach((r, idx) => {
+        g.beginPath();
+        g.arc(cx, cy, r, 0, Math.PI * 2);
+        g.fillStyle = rings[idx];
+        g.fill();
+      });
+      // Crisp outer bevel border
+      g.beginPath();
+      g.arc(cx, cy, 253, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(255,255,255,0.45)';
+      g.lineWidth = 6;
+      g.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 8;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const bullseyeTextures = {
+      johnny: makeBullseyeTexture('johnny'),
+      neon: makeBullseyeTexture('neon'),
+    };
+
+    // ============================================================
+    // 4. Recessed 3D Room Chamber (Rebuilt cleanly on aspect change)
+    // ============================================================
+    const roomGroup = new THREE.Group();
+    scene.add(roomGroup);
+    let roomWallMat = null;
+    let roomFrameMat = null;
+
+    function buildRoom() {
+      while (roomGroup.children.length) {
+        const ch = roomGroup.children.pop();
+        if (ch.geometry) ch.geometry.dispose();
+      }
+      const isNeon = config.theme === 'neon';
+      const gridTex = makeGridTexture(
+        isNeon ? 'rgba(56, 189, 248, 0.58)' : 'rgba(210, 224, 245, 0.45)',
+        isNeon ? '#050816' : '#080c14',
+        8, 8
+      );
+      if (roomWallMat) roomWallMat.dispose();
+      roomWallMat = new THREE.MeshStandardMaterial({
+        map: gridTex,
+        roughness: 0.78,
+        metalness: 0.12,
+      });
+
+      const w = ASPECT * 2;
+      const h = 2;
+      const d = ROOM_DEPTH;
+
+      const addWall = (pw, ph, x, y, z, rx, ry) => {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), roomWallMat);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, ry, 0);
+        mesh.receiveShadow = true;
+        roomGroup.add(mesh);
+      };
+
+      // Back wall, Floor, Ceiling, Left wall, Right wall
+      addWall(w, h, 0, 0, -d, 0, 0);
+      addWall(w, d, 0, -1, -d / 2, -Math.PI / 2, 0);
+      addWall(w, d, 0, 1, -d / 2, Math.PI / 2, 0);
+      addWall(d, h, -ASPECT, 0, -d / 2, 0, Math.PI / 2);
+      addWall(d, h, ASPECT, 0, -d / 2, 0, -Math.PI / 2);
+
+      // Subtle glowing window border rods at z = 0 (physical depth anchor!)
+      if (roomFrameMat) roomFrameMat.dispose();
+      roomFrameMat = new THREE.MeshBasicMaterial({
+        color: isNeon ? 0x38bdf8 : 0xe2e8f0,
+        transparent: true,
+        opacity: 0.72,
+      });
+      const t = 0.012;
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(w, t, t), roomFrameMat);
+      topBar.position.set(0, 1 - t / 2, 0);
+      const botBar = new THREE.Mesh(new THREE.BoxGeometry(w, t, t), roomFrameMat);
+      botBar.position.set(0, -1 + t / 2, 0);
+      const leftBar = new THREE.Mesh(new THREE.BoxGeometry(t, h, t), roomFrameMat);
+      leftBar.position.set(-ASPECT + t / 2, 0, 0);
+      const rightBar = new THREE.Mesh(new THREE.BoxGeometry(t, h, t), roomFrameMat);
+      rightBar.position.set(ASPECT - t / 2, 0, 0);
+      roomGroup.add(topBar, botBar, leftBar, rightBar);
+    }
+
+    // Floating 3D dust motes (inside AND protruding in front of screen)
+    const moteCount = 90;
+    const moteGeo = new THREE.BufferGeometry();
+    const motePos = new Float32Array(moteCount * 3);
+    for (let i = 0; i < moteCount; i++) {
+      motePos[i * 3 + 0] = (Math.random() * 2 - 1) * 2.2;
+      motePos[i * 3 + 1] = (Math.random() * 2 - 1) * 1.1;
+      motePos[i * 3 + 2] = -ROOM_DEPTH + Math.random() * (ROOM_DEPTH + 1.1);
+    }
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+    const moteMat = new THREE.PointsMaterial({ color: 0x93c5fd, size: 0.022, transparent: true, opacity: 0.45 });
+    const motes = new THREE.Points(moteGeo, moteMat);
+    scene.add(motes);
+
+    buildRoom();
+
+    // ============================================================
+    // 5. 3D Spatial Audio (Web Audio API HRTF)
+    // ============================================================
+    class SpatialAudio {
+      constructor() { this.ctx = null; }
+      ensure() {
+        if (!config.audioEnabled) return null;
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          this.ctx = new AC();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+      }
+      updateListener(ex, ey, ez) {
+        if (!this.ctx || !this.ctx.listener.positionX) return;
+        this.ctx.listener.positionX.value = ex * 2.2;
+        this.ctx.listener.positionY.value = ey * 2.2;
+        this.ctx.listener.positionZ.value = ez * 2.2;
+      }
+      playShatter(x, y, z, isProtruding) {
+        const ac = this.ensure();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const pan = ac.createPanner();
+        pan.panningModel = 'HRTF';
+        pan.positionX.value = x * 2.2;
+        pan.positionY.value = y * 2.2;
+        pan.positionZ.value = z * 2.2;
+        pan.connect(ac.destination);
+
+        const freqs = isProtruding ? [920, 1480, 2217] : [680, 1108, 1661];
+        freqs.forEach((f, idx) => {
+          const o = ac.createOscillator();
+          const g = ac.createGain();
+          o.type = idx === 0 ? 'triangle' : 'sine';
+          const t0 = now + idx * 0.022;
+          o.frequency.setValueAtTime(f, t0);
+          o.frequency.exponentialRampToValueAtTime(f * (idx === 0 ? 0.25 : 0.78), t0 + 0.22);
+          g.gain.setValueAtTime(idx === 0 ? 0.14 : 0.075, t0);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+          o.connect(g); g.connect(pan);
+          o.start(t0); o.stop(t0 + 0.25);
+        });
+      }
+      playShockwave() {
+        const ac = this.ensure();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(220, now);
+        o.frequency.exponentialRampToValueAtTime(48, now + 0.34);
+        const f = ac.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(880, now);
+        f.frequency.exponentialRampToValueAtTime(140, now + 0.34);
+        g.gain.setValueAtTime(0.12, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        o.connect(f); f.connect(g); g.connect(ac.destination);
+        o.start(now); o.stop(now + 0.38);
+      }
+    }
+    const audio = new SpatialAudio();
+
+    // ============================================================
+    // 6. Targets, Stalks, 3D Shards, Laser & Shockwave Rings
+    // ============================================================
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    let targets = [];
+    let shards = [];
+    let shockwaves = [];
+    let laserMesh = null;
+    let laserLife = 0;
+    let score = 0;
+    let wave = 1;
+    let lockedTarget = null;
+    let slowMoUntil = 0;
+
+    const shardGeo = new THREE.TetrahedronGeometry(0.042, 0);
+    const ringGeo = new THREE.TorusGeometry(1, 0.025, 10, 48);
+    const socketGeo = new THREE.CylinderGeometry(0.042, 0.055, 0.025, 20);
+    socketGeo.rotateX(Math.PI / 2);
+
+    // Highlight lock-on ring around active target
+    const lockRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.16, 0.032, 12, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.9 })
+    );
+    lockRing.visible = false;
+    scene.add(lockRing);
+
+    function createTargetObj(spec, waveNum) {
+      const group = new THREE.Group();
+      const radius = spec.r;
+      const thick = 0.052;
+
+      const faceMat = new THREE.MeshPhysicalMaterial({
+        map: bullseyeTextures[config.theme],
+        roughness: 0.22,
+        metalness: 0.1,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.15,
+      });
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: config.theme === 'neon' ? 0x1e293b : 0x9f1239,
+        roughness: 0.32,
+        metalness: 0.65,
+      });
+
+      // Cylinder oriented along Z axis (cap 1 = front face, cap 2 = back face)
+      const discGeo = new THREE.CylinderGeometry(radius, radius, thick, 40);
+      discGeo.rotateX(Math.PI / 2);
+      const disc = new THREE.Mesh(discGeo, [sideMat, faceMat, sideMat]);
+      disc.castShadow = true;
+      disc.receiveShadow = true;
+      group.add(disc);
+
+      // Sleek chrome stalk connecting rear wall (z = -ROOM_DEPTH) to target
+      const stalkMat = new THREE.MeshStandardMaterial({
+        color: config.theme === 'neon' ? 0x38bdf8 : 0xdbeafe,
+        roughness: 0.25,
+        metalness: 0.85,
+      });
+      const stalkGeo = new THREE.CylinderGeometry(0.014, 0.018, 1.0, 14);
+      stalkGeo.rotateX(Math.PI / 2);
+      const stalk = new THREE.Mesh(stalkGeo, stalkMat);
+      stalk.castShadow = true;
+      worldGroup.add(stalk);
+
+      // Rear wall anchor socket
+      const socketMat = new THREE.MeshStandardMaterial({
+        color: config.theme === 'neon' ? 0x38bdf8 : 0x94a3b8,
+        emissive: config.theme === 'neon' ? 0x0ea5e9 : 0x334155,
+        emissiveIntensity: 0.8,
+        roughness: 0.4,
+        metalness: 0.6,
+      });
+      const socket = new THREE.Mesh(socketGeo, socketMat);
+      worldGroup.add(socket);
+
+      worldGroup.add(group);
+
+      return {
+        group,
+        disc,
+        stalk,
+        socket,
+        bx: spec.x,
+        by: spec.y,
+        bz: spec.z,
+        x: spec.x,
+        y: spec.y,
+        z: -ROOM_DEPTH,
+        r: radius,
+        thick,
+        phase: Math.random() * Math.PI * 2,
+        driftAmp: waveNum > 1 ? 0.045 : 0.018,
+        spawnT: 0,
+        alive: true,
+      };
+    }
+
+    function clearTargets() {
+      for (const t of targets) {
+        worldGroup.remove(t.group, t.stalk, t.socket);
+      }
+      targets = [];
+    }
+
+    function spawnWave(waveNum) {
+      clearTargets();
+      const sx = Math.max(0.85, ASPECT * 0.68);
+      const sy = 0.70;
+
+      // Iconic Johnny Lee layout: hero protruding targets (z > 0) + screen-plane + deep interior!
+      const specs = [
+        { x: -0.42 * sx, y:  0.22, z:  0.64, r: 0.155 },
+        { x:  0.40 * sx, y: -0.15, z:  0.80, r: 0.145 },
+        { x:  0.03,      y:  0.34, z:  0.48, r: 0.150 },
+        { x: -0.09,      y: -0.32, z:  0.88, r: 0.135 },
+        { x: -0.68 * sx, y: -0.24, z:  0.05, r: 0.175 },
+        { x:  0.66 * sx, y:  0.28, z: -0.08, r: 0.175 },
+        { x: -0.32 * sx, y: -0.44, z: -0.82, r: 0.195 },
+        { x:  0.35 * sx, y:  0.44, z: -1.25, r: 0.205 },
+        { x: -0.56 * sx, y:  0.46, z: -1.75, r: 0.220 },
+        { x:  0.06,      y: -0.02, z: -2.25, r: 0.240 },
+      ];
+
+      const jitter = waveNum === 1 ? 0.03 : 0.15;
+      for (const s of specs) {
+        const bx = Math.max(-sx, Math.min(sx, s.x + (Math.random() * 2 - 1) * jitter));
+        const by = Math.max(-sy, Math.min(sy, s.y + (Math.random() * 2 - 1) * jitter));
+        const bz = Math.max(-2.6, Math.min(0.95, s.z + (Math.random() * 2 - 1) * (waveNum === 1 ? 0.02 : 0.18)));
+        targets.push(createTargetObj({ x: bx, y: by, z: bz, r: s.r }, waveNum));
+      }
+
+      ui.waveVal.textContent = waveNum;
+      ui.leftVal.textContent = targets.length;
+    }
+
+    function spawnShards(t, count = 24) {
+      const colors = config.theme === 'neon'
+        ? [0xf43f5e, 0x38bdf8, 0xfacc15]
+        : [0xe11d48, 0xf8fafc, 0xfb7185];
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.3;
+        const rad = (0.15 + Math.random() * 0.85) * t.r;
+        const speed = 0.8 + Math.random() * 1.5;
+        const mat = new THREE.MeshStandardMaterial({
+          color: colors[i % colors.length],
+          roughness: 0.25,
+          metalness: 0.35,
+          transparent: true,
+          opacity: 1,
+        });
+        const mesh = new THREE.Mesh(shardGeo, mat);
+        mesh.position.set(t.x + Math.cos(ang) * rad, t.y + Math.sin(ang) * rad, t.z);
+        mesh.scale.setScalar(0.65 + Math.random() * 1.15);
+        mesh.castShadow = true;
+        worldGroup.add(mesh);
+        shards.push({
+          mesh,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed + 0.55,
+          vz: 0.55 + Math.random() * 1.5, // bursts OUT toward viewer!
+          rx: (Math.random() - 0.5) * 14,
+          ry: (Math.random() - 0.5) * 14,
+          life: 1.0,
+        });
+      }
+    }
+
+    function spawnShockwave(x, y, z, maxScale, colorHex) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.position.set(x, y, z);
+      mesh.scale.setScalar(0.12);
+      worldGroup.add(mesh);
+      shockwaves.push({ mesh, maxScale, life: 1.0 });
+    }
+
+    function fireLaser(from, to) {
+      if (laserMesh) {
+        worldGroup.remove(laserMesh);
+        laserMesh.geometry.dispose();
+        laserMesh.material.dispose();
+      }
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const len = dir.length();
+      const geo = new THREE.CylinderGeometry(0.008, 0.008, len, 8);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: config.theme === 'neon' ? 0xf43f5e : 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+      });
+      laserMesh = new THREE.Mesh(geo, mat);
+      laserMesh.position.copy(from).addScaledVector(dir, 0.5);
+      laserMesh.lookAt(to);
+      worldGroup.add(laserMesh);
+      laserLife = 1.0;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      ui.gestureToast.textContent = msg;
+      ui.gestureToast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => ui.gestureToast.classList.remove('show'), 1000);
+    }
+
+    function shatterTarget(t) {
+      t.alive = false;
+      worldGroup.remove(t.group, t.stalk, t.socket);
+      const isProtruding = t.z > 0.08;
+      score += isProtruding ? 150 : 100;
+      ui.scoreVal.textContent = score;
+      const remaining = targets.filter((x) => x.alive).length;
+      ui.leftVal.textContent = remaining;
+
+      audio.playShatter(t.x, t.y, t.z, isProtruding);
+      spawnShards(t, 26);
+      spawnShockwave(t.x, t.y, t.z, t.r * 3.8, isProtruding ? 0xfb7185 : 0x38bdf8);
+
+      if (remaining === 0) {
+        wave += 1;
+        setTimeout(() => {
+          showToast(`WAVE ${wave}`);
+          spawnWave(wave);
+        }, 700);
+      }
+    }
+
+    function triggerFire(label) {
+      audio.ensure();
+      const origin = new THREE.Vector3(eye.x, eye.y - 0.14, eye.z - 0.12);
+      if (lockedTarget && lockedTarget.alive) {
+        fireLaser(origin, new THREE.Vector3(lockedTarget.x, lockedTarget.y, lockedTarget.z));
+        const cm = Math.round(lockedTarget.z * 32);
+        showToast(`${label} HIT · ${cm > 2 ? '+' + cm + 'cm OUT' : cm + 'cm'}`);
+        shatterTarget(lockedTarget);
+      } else {
+        fireLaser(origin, new THREE.Vector3(-eye.x * 0.4, -eye.y * 0.4, -ROOM_DEPTH));
+      }
+    }
+
+    function triggerShakeReset() {
+      audio.playShockwave();
+      spawnShockwave(0, 0, 0.15, ASPECT * 1.9, 0x38bdf8);
+      for (const t of targets) {
+        if (t.alive) {
+          t.alive = false;
+          spawnShards(t, 8);
+          worldGroup.remove(t.group, t.stalk, t.socket);
+        }
+      }
+      wave += 1;
+      spawnWave(wave);
+      showToast('HEAD SHAKE — FRESH WAVE');
+    }
+
+    function triggerSlowMo(label) {
+      slowMoUntil = performance.now() + 1700;
+      showToast(`${label} — BULLET TIME`);
+    }
+
+    // ============================================================
+    // 7. AirPods Bridge WebSocket + Direct Non-Snapping Orientation
+    // ============================================================
+    function quatInverse(q) { return { x: -q.x, y: -q.y, z: -q.z, w: q.w }; }
+    function quatMultiply(a, b) {
+      return {
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+      };
+    }
+    function quatToEuler(q) {
+      const sinp = 2 * (q.w * q.x + q.y * q.z);
+      const cosp = 1 - 2 * (q.x * q.x + q.y * q.y);
+      const pitch = Math.atan2(sinp, cosp);
+      const sinr = 2 * (q.w * q.y - q.z * q.x);
+      const roll = Math.abs(sinr) >= 1 ? Math.sign(sinr) * (Math.PI / 2) : Math.asin(sinr);
+      const siny = 2 * (q.w * q.z + q.x * q.y);
+      const cosy = 1 - 2 * (q.y * q.y + q.z * q.z);
+      const yaw = Math.atan2(siny, cosy);
+      return { pitch, roll, yaw };
+    }
+
+    const sensor = {
+      wsConnected: false,
+      airpodsLive: false,
+      sensorLocation: 'default',
+      hz: 0,
+      lastPacketMs: 0,
+      refQuat: null,
+      latestQuat: null,
+      relPitch: 0,
+      relRoll: 0,
+      relYaw: 0,
+      lastNodMs: 0,
+      lastShakeMs: 0,
+      lastTapMs: 0,
+      shakeSign: 0,
+      shakePeakMs: 0,
+      history: Array.from({ length: 110 }, () => ({ p: 0, r: 0, y: 0, g: 0 })),
+    };
+
+    function recenterAirPods() {
+      if (sensor.latestQuat) sensor.refQuat = { ...sensor.latestQuat };
+      showToast('RECENTERED HEAD ORIGIN');
+    }
+
+    function processPacket(pkt) {
+      if (pkt.type === 'recenter') { recenterAirPods(); return; }
+      if (pkt.type === 'status') {
+        sensor.airpodsLive = !!pkt.airpodsConnected;
+        updateStatusBanner();
+        return;
+      }
+      if (pkt.type !== 'motion') return;
+
+      const now = performance.now();
+      sensor.airpodsLive = true;
+      sensor.lastPacketMs = now;
+      sensor.sensorLocation = pkt.sensorLocation || 'default';
+      sensor.hz = pkt.hz || 0;
+      sensor.latestQuat = pkt.quaternion;
+
+      if (!sensor.refQuat) sensor.refQuat = { ...pkt.quaternion };
+
+      const relQ = quatMultiply(quatInverse(sensor.refQuat), pkt.quaternion);
+      const e = quatToEuler(relQ);
+      sensor.relPitch = e.pitch;
+      sensor.relRoll = e.roll;
+      sensor.relYaw = e.yaw;
+
+      const rr = pkt.rotationRate || { x: 0, y: 0, z: 0 };
+      const ua = pkt.userAcceleration || { x: 0, y: 0, z: 0 };
+      const absP = Math.abs(rr.x);
+      const absR = Math.abs(rr.y);
+      const yawRate = rr.z;
+      const absY = Math.abs(yawRate);
+      const rotMag = Math.hypot(rr.x, rr.y, rr.z);
+      const accMag = Math.hypot(ua.x, ua.y, ua.z);
+
+      let gLevel = 0;
+
+      if (absY > config.shakeThreshold && absY > absP * 1.15) {
+        gLevel = Math.min(1, absY / 5);
+        const sign = Math.sign(yawRate);
+        if (sensor.shakeSign !== 0 && sign !== sensor.shakeSign && (now - sensor.shakePeakMs) < 420) {
+          if (now - sensor.lastShakeMs > 950) {
+            sensor.lastShakeMs = now;
+            sensor.shakeSign = 0;
+            triggerShakeReset();
+          }
+        } else {
+          sensor.shakeSign = sign;
+          sensor.shakePeakMs = now;
+        }
+      }
+
+      if (absP > config.nodThreshold && absY < config.shakeThreshold * 0.85 && absR < 2.2) {
+        gLevel = Math.max(gLevel, Math.min(1, absP / 4));
+        if (now - sensor.lastNodMs > 420 && now - sensor.lastShakeMs > 550) {
+          sensor.lastNodMs = now;
+          triggerFire('NOD');
+        }
+      }
+
+      if (config.enableTap && accMag > config.tapThreshold && rotMag < 1.9) {
+        gLevel = Math.max(gLevel, Math.min(1, accMag / 1.5));
+        if (now - sensor.lastTapMs > 1200) {
+          sensor.lastTapMs = now;
+          triggerSlowMo('CHEEK TAP');
+        }
+      }
+
+      sensor.history.push({ p: sensor.relPitch, r: sensor.relRoll, y: sensor.relYaw, g: gLevel });
+      if (sensor.history.length > 110) sensor.history.shift();
+    }
+
+    let ws = null;
+    let reconnectTimer = null;
+    function scheduleReconnect(delayMs) {
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => { reconnectTimer = null; connectBridge(); }, delayMs);
+    }
+    function connectBridge() {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+      try {
+        const sock = new WebSocket('ws://127.0.0.1:8765');
+        ws = sock;
+        sock.onopen = () => {
+          if (sock !== ws) return;
+          sensor.wsConnected = true;
+          updateStatusBanner();
+          try { sock.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
+        };
+        sock.onmessage = (ev) => {
+          if (sock !== ws) return;
+          try { processPacket(JSON.parse(ev.data)); } catch (_) {}
+        };
+        sock.onclose = () => {
+          if (sock !== ws) return;
+          ws = null;
+          sensor.wsConnected = false;
+          sensor.airpodsLive = false;
+          updateStatusBanner();
+          scheduleReconnect(1000);
+        };
+        sock.onerror = () => {
+          if (sock !== ws) return;
+          try { sock.close(); } catch (_) {}
+        };
+      } catch (_) {
+        scheduleReconnect(1500);
+      }
+    }
+    connectBridge();
+
+    // Mouse / Keyboard inputs
+    const mouse = { nx: 0, ny: 0, zoom: 0 };
+    window.addEventListener('pointermove', (e) => {
+      mouse.nx = (e.clientX / Math.max(W, 1)) * 2 - 1;
+      mouse.ny = 1 - (e.clientY / Math.max(H, 1)) * 2;
+    });
+    window.addEventListener('wheel', (e) => {
+      mouse.zoom = Math.max(-0.85, Math.min(0.85, mouse.zoom + e.deltaY * 0.0012));
+    }, { passive: true });
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      audio.ensure();
+      if (e.button === 2) triggerShakeReset();
+      else triggerFire('CLICK');
+    });
+    renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    let shiftHeld = false;
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (e.code === 'Space' || k === 'r') { e.preventDefault(); recenterAirPods(); }
+      else if (k === 'h') document.body.classList.toggle('clean-film');
+      else if (k === 'f') toggleFullscreen();
+      else if (k === 'x') triggerShakeReset();
+      else if (e.key === 'Shift') shiftHeld = true;
+    });
+    window.addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftHeld = false; });
+
+    // ============================================================
+    // 8. Off-Axis Camera Update & Animation Loop
+    // ============================================================
+    const eye = { x: 0, y: 0, z: BASE_EYE_Z };
+    const tmpVec = new THREE.Vector3();
+
+    function activeTrackingMode() {
+      if (config.mode !== 'auto') return config.mode;
+      if (sensor.lastPacketMs > 0 && (performance.now() - sensor.lastPacketMs) < 6000) {
+        return 'airpods-tilt';
+      }
+      return 'mouse';
+    }
+
+    function updateStatusBanner() {
+      const m = activeTrackingMode();
+      const live = sensor.lastPacketMs > 0 && (performance.now() - sensor.lastPacketMs) < 6000;
+      if (live && m.startsWith('airpods-')) {
+        ui.statusDot.className = 'dot live';
+        const bud = sensor.sensorLocation === 'left' ? 'L' : sensor.sensorLocation === 'right' ? 'R' : 'Pro';
+        const label = m === 'airpods-turn' ? 'Turn' : m === 'airpods-camera' ? 'Camera' : 'Tilt';
+        ui.statusText.textContent = `AirPods Live (${bud}) · ${label}`;
+      } else if (sensor.wsConnected) {
+        ui.statusDot.className = 'dot wait';
+        ui.statusText.textContent = 'Bridge Connected — Put in AirPods';
+      } else if (m === 'orbit') {
+        ui.statusDot.className = 'dot demo';
+        ui.statusText.textContent = 'Auto Orbit Showcase';
+      } else {
+        ui.statusDot.className = 'dot demo';
+        ui.statusText.textContent = 'Mouse Mode · Bridge Offline';
+      }
+    }
+
+    function applyOffAxisProjection(ex, ey, ez) {
+      const near = 0.1;
+      const far = 40.0;
+      const scale = near / Math.max(0.25, ez);
+      const left = (-ASPECT - ex) * scale;
+      const right = (ASPECT - ex) * scale;
+      const bottom = (-1 - ey) * scale;
+      const top = (1 - ey) * scale;
+
+      camera.position.set(ex, ey, ez);
+      camera.rotation.set(0, 0, 0);
+      camera.updateMatrixWorld();
+      camera.projectionMatrix.makePerspective(left, right, top, bottom, near, far);
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
+
+    function drawScope() {
+      const sw = scopeCanvas.width;
+      const sh = scopeCanvas.height;
+      sctx.clearRect(0, 0, sw, sh);
+      sctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      sctx.beginPath(); sctx.moveTo(0, sh / 2); sctx.lineTo(sw, sh / 2); sctx.stroke();
+
+      const series = [
+        { k: 'p', c: '#38bdf8', s: 18 },
+        { k: 'r', c: '#a78bfa', s: 18 },
+        { k: 'y', c: '#34d399', s: 15 },
+        { k: 'g', c: '#f43f5e', s: -38, b: sh - 3 },
+      ];
+      for (const sr of series) {
+        sctx.beginPath();
+        for (let i = 0; i < sensor.history.length; i++) {
+          const x = (i / (sensor.history.length - 1)) * sw;
+          const y = (sr.b !== undefined ? sr.b : sh / 2) + sensor.history[i][sr.k] * sr.s;
+          if (i === 0) sctx.moveTo(x, y);
+          else sctx.lineTo(x, y);
+        }
+        sctx.strokeStyle = sr.c;
+        sctx.lineWidth = sr.k === 'g' ? 1.8 : 1.3;
+        sctx.stroke();
+      }
+    }
+
+    function onResize() {
+      W = window.innerWidth;
+      H = window.innerHeight;
+      ASPECT = W / Math.max(H, 1);
+      renderer.setSize(W, H);
+      buildRoom();
+    }
+    window.addEventListener('resize', onResize);
+
+    let lastMs = performance.now();
+    let fpsFrames = 0, fpsLast = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      const rawDt = Math.min(0.05, (now - lastMs) / 1000);
+      lastMs = now;
+      const slowMoActive = now < slowMoUntil || shiftHeld;
+      slowMoVignette.classList.toggle('active', slowMoActive);
+      const dt = rawDt * (slowMoActive ? 0.24 : 1.0);
+
+      fpsFrames++;
+      if (now - fpsLast >= 600) {
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
+        ui.hzBadge.textContent = sensor.airpodsLive && sensor.hz > 1
+          ? `${Math.round(sensor.hz)} Hz · ${fps} FPS`
+          : `${fps} FPS`;
+        fpsFrames = 0;
+        fpsLast = now;
+        updateStatusBanner();
+      }
+
+      // Compute clean, direct, ZERO-snap-back virtual eye coordinates
+      const mode = activeTrackingMode();
+      const invX = config.invertX ? -1 : 1;
+      const invY = config.invertY ? -1 : 1;
+      let tx = 0, ty = 0, tz = BASE_EYE_Z;
+
+      if (mode === 'airpods-tilt') {
+        // Pure gravity-locked Roll + Pitch (lean/tilt while keeping eyes on screen — never snaps back!)
+        tx = invX * (-Math.sin(sensor.relRoll) * config.gain * 1.15);
+        ty = invY * (Math.sin(sensor.relPitch) * config.gain * 0.85);
+      } else if (mode === 'airpods-turn') {
+        // Direct Yaw + Pitch sweep (turn head left/right to glide smoothly around protruding targets!)
+        tx = invX * (-Math.sin(sensor.relYaw) * config.gain * 1.10);
+        ty = invY * (Math.sin(sensor.relPitch) * config.gain * 0.85);
+      } else if (mode === 'airpods-camera') {
+        // Wide-arc tracking for AirPod taped to phone/camera
+        tx = invX * (-Math.sin(sensor.relYaw) * config.gain * 1.55);
+        ty = invY * (Math.sin(sensor.relPitch) * config.gain * 1.10);
+      } else if (mode === 'orbit') {
+        const t = now * 0.0011;
+        tx = Math.sin(t) * ASPECT * 0.78;
+        ty = Math.sin(t * 2) * 0.42;
+        tz = BASE_EYE_Z + Math.cos(t * 0.7) * 0.35;
+      } else {
+        tx = invX * mouse.nx * ASPECT * 0.82;
+        ty = invY * mouse.ny * 0.72;
+        tz = BASE_EYE_Z + mouse.zoom * 0.85;
+      }
+
+      tx = Math.max(-ASPECT * 1.35, Math.min(ASPECT * 1.35, tx));
+      ty = Math.max(-1.10, Math.min(1.10, ty));
+      tz = Math.max(1.30, Math.min(3.40, tz));
+
+      const alpha = 1 - Math.pow(1 - config.smoothing, rawDt * 60);
+      eye.x += (tx - eye.x) * alpha;
+      eye.y += (ty - eye.y) * alpha;
+      eye.z += (tz - eye.z) * alpha;
+
+      applyOffAxisProjection(eye.x, eye.y, eye.z);
+      audio.updateListener(eye.x, eye.y, eye.z);
+
+      if (!sensor.airpodsLive) {
+        sensor.history.push({ p: eye.y * 0.5, r: eye.x * 0.4, y: (eye.z - BASE_EYE_Z) * 0.5, g: laserLife });
+        if (sensor.history.length > 110) sensor.history.shift();
+      }
+
+      // Update targets & find closest target to screen-center reticle
+      let bestTarget = null;
+      let bestDist = Infinity;
+
+      for (const t of targets) {
+        if (!t.alive) continue;
+        t.spawnT = Math.min(1, t.spawnT + dt * 2.4);
+        const ease = 1 - Math.pow(1 - t.spawnT, 3);
+        const tt = now * 0.001 + t.phase;
+        t.x = t.bx + Math.sin(tt * 1.1) * t.driftAmp;
+        t.y = t.by + Math.cos(tt * 0.9) * t.driftAmp;
+        t.z = -ROOM_DEPTH + (t.bz + ROOM_DEPTH) * ease;
+
+        t.group.position.set(t.x, t.y, t.z);
+        t.group.scale.setScalar(0.35 + 0.65 * ease);
+
+        const stalkLen = Math.max(0.05, (t.z - t.thick * 0.5) - (-ROOM_DEPTH));
+        t.stalk.scale.set(1, 1, stalkLen);
+        t.stalk.position.set(t.x, t.y, -ROOM_DEPTH + stalkLen * 0.5);
+        t.socket.position.set(t.x, t.y, -ROOM_DEPTH + 0.012);
+
+        // Project target center to NDC [-1, 1] for lock-on reticle
+        tmpVec.set(t.x, t.y, t.z).project(camera);
+        if (tmpVec.z < 1) {
+          const px = (tmpVec.x * 0.5 + 0.5) * W;
+          const py = (-tmpVec.y * 0.5 + 0.5) * H;
+          const dist = Math.hypot(px - W * 0.5, py - H * 0.5);
+          if (dist < bestDist && dist < Math.min(W, H) * 0.36) {
+            bestDist = dist;
+            bestTarget = t;
+            t._screenX = px;
+            t._screenY = py;
+          }
+        }
+      }
+
+      lockedTarget = bestTarget;
+      reticleEl.classList.toggle('locked', !!lockedTarget);
+
+      if (lockedTarget) {
+        lockRing.visible = true;
+        lockRing.position.set(lockedTarget.x, lockedTarget.y, lockedTarget.z + 0.02);
+        const pulse = lockedTarget.r * (1.02 + Math.sin(now * 0.01) * 0.04);
+        lockRing.scale.setScalar(pulse);
+        lockRing.rotation.z = now * 0.0018;
+
+        const cm = Math.round(lockedTarget.z * 32);
+        depthTagEl.textContent = cm > 2 ? `+${cm} cm OUT OF SCREEN` : cm < -2 ? `${cm} cm INSIDE` : 'SCREEN PLANE';
+        depthTagEl.classList.toggle('protruding', cm > 2);
+        depthTagEl.style.left = `${lockedTarget._screenX}px`;
+        depthTagEl.style.top = `${Math.max(48, lockedTarget._screenY - 52)}px`;
+        depthTagEl.style.opacity = '1';
+      } else {
+        lockRing.visible = false;
+        depthTagEl.style.opacity = '0';
+      }
+
+      // Update 3D shards
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const sh = shards[i];
+        sh.mesh.position.x += sh.vx * dt;
+        sh.mesh.position.y += sh.vy * dt;
+        sh.mesh.position.z += sh.vz * dt;
+        sh.vy -= 2.4 * dt;
+        // Bounce off chamber floor!
+        if (sh.mesh.position.y < -0.96 && sh.mesh.position.z < 0) {
+          sh.mesh.position.y = -0.96;
+          sh.vy *= -0.52;
+        }
+        sh.mesh.rotation.x += sh.rx * dt;
+        sh.mesh.rotation.y += sh.ry * dt;
+        sh.life -= dt * 0.72;
+        sh.mesh.material.opacity = Math.max(0, sh.life);
+        if (sh.life <= 0 || sh.mesh.position.z > eye.z - 0.15) {
+          worldGroup.remove(sh.mesh);
+          sh.mesh.material.dispose();
+          shards.splice(i, 1);
+        }
+      }
+
+      // Update 3D shockwave rings
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        const s = sw.mesh.scale.x + (sw.maxScale - sw.mesh.scale.x) * Math.min(1, dt * 7.5);
+        sw.mesh.scale.setScalar(s);
+        sw.life -= dt * 2.2;
+        sw.mesh.material.opacity = Math.max(0, sw.life);
+        if (sw.life <= 0) {
+          worldGroup.remove(sw.mesh);
+          sw.mesh.material.dispose();
+          shockwaves.splice(i, 1);
+        }
+      }
+
+      if (laserMesh) {
+        laserLife -= rawDt * 4.5;
+        laserMesh.material.opacity = Math.max(0, laserLife);
+        if (laserLife <= 0) {
+          worldGroup.remove(laserMesh);
+          laserMesh.geometry.dispose();
+          laserMesh.material.dispose();
+          laserMesh = null;
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      ui.exOut.textContent = (eye.x >= 0 ? '+' : '') + eye.x.toFixed(2);
+      ui.eyOut.textContent = (eye.y >= 0 ? '+' : '') + eye.y.toFixed(2);
+      ui.ezOut.textContent = eye.z.toFixed(2);
+      drawScope();
+    }
+
+    // ============================================================
+    // 9. UI Controls & Fullscreen
+    // ============================================================
+    const FS_EXPAND_SVG = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
+    const FS_EXIT_SVG = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>';
+
+    function toggleFullscreen() {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl) {
+        const el = document.documentElement;
+        if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      } else {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      }
+    }
+    function syncFsIcon() {
+      const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      ui.fsIcon.innerHTML = active ? FS_EXIT_SVG : FS_EXPAND_SVG;
+      ui.fsBtn.classList.toggle('active', active);
+      onResize();
+    }
+    document.addEventListener('fullscreenchange', syncFsIcon);
+    document.addEventListener('webkitfullscreenchange', syncFsIcon);
+
+    ui.modeSelect.addEventListener('change', (e) => { config.mode = e.target.value; updateStatusBanner(); });
+    ui.themeSelect.addEventListener('change', (e) => {
+      config.theme = e.target.value;
+      buildRoom();
+      for (const t of targets) {
+        if (t.disc.material[1]) {
+          t.disc.material[1].map = bullseyeTextures[config.theme];
+          t.disc.material[1].needsUpdate = true;
+        }
+      }
+    });
+    ui.recenterBtn.addEventListener('click', recenterAirPods);
+    ui.settingsBtn.addEventListener('click', () => {
+      ui.settingsPanel.classList.toggle('open');
+      ui.settingsBtn.classList.toggle('active');
+    });
+    ui.filmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
+    ui.exitFilmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
+    ui.fsBtn.addEventListener('click', toggleFullscreen);
+
+    ui.gainSlider.addEventListener('input', (e) => { config.gain = parseFloat(e.target.value); ui.gainVal.textContent = `${config.gain.toFixed(2)}x`; });
+    ui.smoothSlider.addEventListener('input', (e) => { config.smoothing = parseFloat(e.target.value); ui.smoothVal.textContent = config.smoothing.toFixed(2); });
+    ui.nodSlider.addEventListener('input', (e) => { config.nodThreshold = parseFloat(e.target.value); ui.nodVal.textContent = config.nodThreshold.toFixed(1); });
+    ui.shakeSlider.addEventListener('input', (e) => { config.shakeThreshold = parseFloat(e.target.value); ui.shakeVal.textContent = config.shakeThreshold.toFixed(1); });
+    ui.tapSlider.addEventListener('input', (e) => { config.tapThreshold = parseFloat(e.target.value); ui.tapVal.textContent = config.tapThreshold.toFixed(2); });
+    ui.invertX.addEventListener('change', (e) => { config.invertX = e.target.checked; });
+    ui.invertY.addEventListener('change', (e) => { config.invertY = e.target.checked; });
+    ui.audioToggle.addEventListener('change', (e) => { config.audioEnabled = e.target.checked; });
+    ui.enableTap.addEventListener('change', (e) => { config.enableTap = e.target.checked; });
+    ui.newWaveBtn.addEventListener('click', triggerShakeReset);
+
+    spawnWave(1);
+    updateStatusBanner();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
