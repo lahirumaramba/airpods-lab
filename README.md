@@ -11,6 +11,7 @@ A collection of interactive web apps & spatial 3D experiments powered by the hid
 
 | App | Description | Direct Path |
 |---|---|---|
+| **🔦 NB3 Headlamp Shadows** | Pure flat-2D WebGL2 fragment-shader showcase powered by **Nano Banana 3 (`gemini-nano-banana-3`)** metric depth &amp; camera-space 3D surface normals. Turn your head with AirPods Pro (3-DOF yaw + pitch) to sweep a real-time headlamp across completely flat 2D artworks while raised wings, astrolabe rings, lanterns, and cats cast physically raymarched soft shadows and 3D specular highlights—complete with a draggable **Flat 2D vs NB3** split curtain and **Depth / Normals X-Ray** proof modes. | `apps/nb3-headlamp/` |
 | **🎯 3D Target Range** | Three.js off-axis 3D portal (tribute to Johnny Chung Lee) featuring an **inset 3D passe-partout portal frame** so protruding targets break out across the frame without physical bezel clipping, real-time cast shadows on seam-aligned square metric walls, physical display-size calibration, 3D diegetic sight & depth readout, Tilt / Orbit / Spherical Camera POV / opt-in **6-DOF Eye + AirPods Hybrid** modes, nod-to-shatter shards, and 3D HRTF audio. | `apps/3d-targets/` |
 | **🧊 Glass Head Visualizer** | Abstract glowing translucent WebGL2 glass sculpture with floating AirPods indicators that mirrors live 3D head orientation and fires reactive light waves & 3D halos on nods, shakes, and cheek taps. | `apps/glass-head/` |
 
@@ -29,7 +30,12 @@ airpods-lab/
 │   ├── Info.plist           # NSMotionUsageDescription
 │   ├── build.sh             # Zero-dependency swiftc build + ad-hoc codesign
 │   └── test-bridge.py       # Standalone CLI debugger (tests bridge without browser)
+├── scripts/
+│   └── generate-nb3-headlamp-assets.mjs # Reproducible Nano Banana 3 (`gemini-nano-banana-3`) depth & normal map generator
 └── apps/
+    ├── nb3-headlamp/
+    │   ├── index.html       # Pure WebGL2 Flat-2D Raymarched Shadows + 3D Normal Relighting Headlamp Studio
+    │   └── assets/          # Pre-baked flat 2D images + pixel-aligned NB3 metric depth & OpenGL 3D normal maps
     ├── 3d-targets/
     │   └── index.html       # Three.js Off-Axis 3D Target Portal (Cast Shadows + Passe-Partout Frame + 6-DOF Hybrid)
     └── glass-head/
@@ -61,6 +67,7 @@ git clone https://github.com/lahirumaramba/airpods-lab.git
 cd airpods-lab
 ./run.sh
 # Or jump straight into a specific app:
+./run.sh nb3-headlamp
 ./run.sh 3d-targets
 ./run.sh glass-head
 ```

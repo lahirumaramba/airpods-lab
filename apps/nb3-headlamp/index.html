@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NB3 Headlamp Shadows — Flat 2D Raymarched Depth &amp; Normals · AirPods Lab</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #04060a;
+    --panel: rgba(10, 14, 22, 0.78);
+    --panel-strong: rgba(12, 16, 26, 0.90);
+    --border: rgba(255, 255, 255, 0.11);
+    --border-bright: rgba(255, 255, 255, 0.24);
+    --text: #eef2f8;
+    --muted: #93a1b8;
+    --amber: #f5b942;
+    --cyan: #58d5f7;
+    --green: #38e091;
+    --rose: #ff6b81;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Flat gallery wall backdrop — strictly 2D, subtle vignette only */
+  .stage {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 60px 24px 66px;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(26, 34, 52, 0.42) 0%, rgba(4, 6, 10, 0.96) 72%),
+      #04060a;
+    transition: padding 260ms ease;
+  }
+  body.chrome-hidden .stage,
+  body.fs-idle .stage {
+    padding: 18px 18px 18px;
+  }
+
+  /* Flat 2D Artwork Mount */
+  .canvas-frame {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #07090f;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      0 26px 90px rgba(0, 0, 0, 0.85),
+      0 4px 20px rgba(0, 0, 0, 0.65);
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .canvas-frame.dragging-curtain {
+    cursor: ew-resize;
+  }
+  #gl {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Interactive Split Curtain Overlay */
+  .curtain-ui {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 180ms ease;
+  }
+  .curtain-ui.visible { opacity: 1; }
+  .curtain-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.25), rgba(245,185,66,0.95), rgba(255,255,255,0.25));
+    box-shadow: 0 0 16px rgba(245, 185, 66, 0.65);
+  }
+  .curtain-handle {
+    position: absolute;
+    top: 50%;
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+    border-radius: 50%;
+    background: rgba(10, 14, 22, 0.90);
+    border: 1.5px solid var(--amber);
+    box-shadow: 0 4px 18px rgba(0,0,0,0.65), 0 0 14px rgba(245, 185, 66, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--amber);
+    font-size: 13px;
+    font-weight: 700;
+    pointer-events: auto;
+    cursor: ew-resize;
+  }
+  .curtain-handle:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+  }
+  .curtain-badge {
+    position: absolute;
+    top: 12px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(6, 9, 15, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .curtain-badge.left { left: 14px; color: #cbd5e1; }
+  .curtain-badge.right { right: 14px; color: var(--amber); border-color: rgba(245, 185, 66, 0.40); }
+  .curtain-badge.mid {
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--cyan);
+    border-color: rgba(88, 213, 247, 0.38);
+  }
+
+  /* Subtle Headlamp Reticle on Canvas */
+  .aim-reticle {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 236, 190, 0.72);
+    box-shadow: 0 0 14px rgba(245, 185, 66, 0.55);
+    pointer-events: none;
+    transition: opacity 220ms ease;
+    opacity: 0;
+  }
+  .aim-reticle::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    margin: -2px 0 0 -2px;
+    border-radius: 50%;
+    background: #fff5d6;
+  }
+  .aim-reticle.visible { opacity: 1; }
+
+  /* Loading / Gesture Toast */
+  .toast {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(8, 12, 20, 0.86);
+    border: 1px solid rgba(245, 185, 66, 0.42);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #fff3d1;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+    white-space: nowrap;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Top Chrome HUD */
+  .hud-top {
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 20;
+    pointer-events: none;
+    transition: opacity 260ms ease, transform 260ms ease;
+  }
+  .hud-bottom {
+    position: fixed;
+    bottom: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    z-index: 20;
+    pointer-events: none;
+    transition: opacity 260ms ease, transform 260ms ease;
+  }
+  body.chrome-hidden .hud-top,
+  body.chrome-hidden .hud-bottom,
+  body.chrome-hidden .drawer,
+  body.fs-idle .hud-top,
+  body.fs-idle .hud-bottom {
+    opacity: 0;
+    pointer-events: none !important;
+  }
+  body.chrome-hidden .hud-top,
+  body.fs-idle .hud-top { transform: translateY(-10px); }
+  body.chrome-hidden .hud-bottom,
+  body.fs-idle .hud-bottom { transform: translateY(10px); }
+
+  .hud-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: auto;
+    flex-wrap: nowrap;
+  }
+
+  .pill, .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+  }
+  .btn { cursor: pointer; font-family: inherit; }
+  .btn:hover, a.pill:hover {
+    background: rgba(24, 32, 48, 0.88);
+    border-color: var(--border-bright);
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn:focus-visible, a.pill:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+  }
+  .btn.active {
+    background: rgba(245, 185, 66, 0.16);
+    border-color: rgba(245, 185, 66, 0.56);
+    color: #ffe7ad;
+  }
+  .btn.cyan-active {
+    background: rgba(88, 213, 247, 0.15);
+    border-color: rgba(88, 213, 247, 0.52);
+    color: #ccf3ff;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #64748b;
+    flex-shrink: 0;
+  }
+  .status-dot.connected { background: var(--green); box-shadow: 0 0 10px rgba(56, 224, 145, 0.75); }
+  .status-dot.demo { background: var(--amber); box-shadow: 0 0 10px rgba(245, 185, 66, 0.7); }
+
+  .brand-title {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .brand-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--amber);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(245, 185, 66, 0.14);
+    border: 1px solid rgba(245, 185, 66, 0.34);
+  }
+
+  /* Mode Switcher Segmented Control */
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    gap: 2px;
+  }
+  .seg-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn[aria-pressed="true"] {
+    background: rgba(245, 185, 66, 0.20);
+    color: #ffeaad;
+    box-shadow: inset 0 0 0 1px rgba(245, 185, 66, 0.45);
+  }
+
+  /* Bottom Artwork Pills */
+  .art-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 14px;
+    border-radius: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .art-title { font-size: 13px; font-weight: 600; color: var(--text); }
+  .art-sub { font-size: 11px; color: var(--muted); }
+
+  .kbd {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: #dbe4f3;
+  }
+
+  /* Settings Drawer */
+  .drawer {
+    position: fixed;
+    top: 62px;
+    right: 16px;
+    width: 316px;
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
+    padding: 16px;
+    border-radius: 16px;
+    background: var(--panel-strong);
+    border: 1px solid var(--border-bright);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.72);
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .drawer.open { display: flex; }
+  .drawer-section {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .drawer-section:last-child { border-bottom: 0; padding-bottom: 0; }
+  .drawer-heading {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .field-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: var(--amber);
+  }
+  select.ctrl-select {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12.5px;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--amber);
+    cursor: pointer;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .toggle-row input { accent-color: var(--amber); width: 15px; height: 15px; cursor: pointer; }
+  .telemetry {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+  }
+  .tel-cell {
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    text-align: center;
+  }
+  .tel-cell span { display: block; color: var(--muted); font-size: 9.5px; margin-bottom: 2px; }
+
+  .hint-pill {
+    font-size: 11.5px;
+    color: var(--muted);
+    gap: 10px;
+  }
+
+  @media (max-width: 1420px) {
+    .art-meta { display: none; }
+  }
+  @media (max-width: 1080px) {
+    .hint-pill { display: none; }
+    .stage { padding: 56px 12px 60px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hud-top, .hud-bottom, .stage, .toast, .curtain-ui, .btn { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hud-top" aria-label="Controls">
+  <div class="hud-group">
+    <a class="pill" href="../../index.html" aria-label="Back to AirPods Lab Hub">← Hub</a>
+    <div class="pill">
+      <span class="brand-title">Headlamp Shadows</span>
+      <span class="brand-tag">NB3</span>
+    </div>
+    <div class="pill" id="connPill" aria-live="polite">
+      <span class="status-dot demo" id="connDot"></span>
+      <span id="connLabel">Mouse</span>
+    </div>
+  </div>
+
+  <div class="hud-group">
+    <div class="segmented" role="group" aria-label="Shader Proof Mode">
+      <button class="seg-btn" data-mode="0" aria-pressed="true" title="Full NB3 Raymarched Shadows + 3D Surface Normals (Key 1)">NB3 Shadows</button>
+      <button class="seg-btn" data-mode="1" aria-pressed="false" title="Draggable Split: Flat 2D Light vs NB3 Raymarched Shadows (Key 2)">Split: 2D vs NB3</button>
+      <button class="seg-btn" data-mode="2" aria-pressed="false" title="X-Ray Split: Relit 2D | NB3 Metric Depth | NB3 3D Normals (Key 3)">NB3 X-Ray</button>
+      <button class="seg-btn" data-mode="3" aria-pressed="false" title="Flat 2D Baseline Spotlight without NB3 depth or normals (Key 4)">Flat 2D</button>
+    </div>
+
+    <button class="btn" id="grazingBtn" aria-pressed="false" title="Toggle Low-Angle Grazing Spotlight (Shift or Cheek Tap)">Low Angle</button>
+    <button class="btn" id="sweepBtn" aria-pressed="false" title="Toggle Auto Spotlight Sweep (Space)">Sweep</button>
+    <button class="btn" id="recenterBtn" title="Recenter AirPods Headlamp (R)">Recenter</button>
+    <button class="btn" id="settingsBtn" aria-expanded="false" aria-controls="settingsDrawer" title="Shader & Sensor Settings (S)">Settings</button>
+    <button class="btn" id="fsBtn" aria-pressed="false" title="Fullscreen (F)">Fullscreen</button>
+  </div>
+</header>
+
+<main class="stage" id="stage">
+  <div class="canvas-frame" id="canvasFrame">
+    <canvas id="gl" aria-label="Flat 2D artwork relit with real-time Nano Banana 3 raymarched shadows and 3D surface normals"></canvas>
+
+    <div class="aim-reticle" id="aimReticle" aria-hidden="true"></div>
+
+    <div class="curtain-ui" id="curtainUi">
+      <div class="curtain-line" id="curtainLine"></div>
+      <button class="curtain-handle" id="curtainHandle" aria-label="Drag comparison split curtain" title="Drag left or right to compare">⇄</button>
+      <div class="curtain-badge left" id="badgeLeft">Flat 2D Light (No NB3)</div>
+      <div class="curtain-badge mid" id="badgeMid" hidden>NB3 Metric Depth</div>
+      <div class="curtain-badge right" id="badgeRight">NB3 Raymarched Shadows + 3D Normals</div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</main>
+
+<aside class="drawer" id="settingsDrawer" aria-label="Headlamp & Shader Settings">
+  <div class="drawer-section">
+    <div class="drawer-heading">Headlamp Input</div>
+    <div class="field">
+      <label for="inputMode" class="field-row">Control Source</label>
+      <select id="inputMode" class="ctrl-select">
+        <option value="auto">Auto (AirPods Headlamp → Mouse)</option>
+        <option value="mouse">Mouse / Trackpad Aim</option>
+        <option value="sweep">Auto Spotlight Sweep</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="headGain">AirPods Beam Reach</label>
+        <span class="field-val" id="headGainVal">1.85×</span>
+      </div>
+      <input id="headGain" type="range" min="0.8" max="3.2" step="0.05" value="1.85">
+    </div>
+    <label class="toggle-row">
+      <span>Invert Yaw (Left / Right)</span>
+      <input id="invertX" type="checkbox">
+    </label>
+    <label class="toggle-row">
+      <span>Invert Pitch (Up / Down)</span>
+      <input id="invertY" type="checkbox">
+    </label>
+    <label class="toggle-row">
+      <span>Show Headlamp Reticle</span>
+      <input id="showReticle" type="checkbox" checked>
+    </label>
+  </div>
+
+  <div class="drawer-section">
+    <div class="drawer-heading">NB3 Raymarching &amp; Relighting</div>
+    <div class="field">
+      <div class="field-row">
+        <label for="heightScale">Relief Depth Scale</label>
+        <span class="field-val" id="heightScaleVal">0.24</span>
+      </div>
+      <input id="heightScale" type="range" min="0.06" max="0.45" step="0.01" value="0.24">
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="lightZ">Lamp Elevation (Z)</label>
+        <span class="field-val" id="lightZVal">0.46</span>
+      </div>
+      <input id="lightZ" type="range" min="0.24" max="0.90" step="0.01" value="0.46">
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="penumbra">Shadow Softness</label>
+        <span class="field-val" id="penumbraVal">0.085</span>
+      </div>
+      <input id="penumbra" type="range" min="0.02" max="0.22" step="0.005" value="0.085">
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="spotRadius">Beam Cone Radius</label>
+        <span class="field-val" id="spotRadiusVal">0.95</span>
+      </div>
+      <input id="spotRadius" type="range" min="0.45" max="1.60" step="0.05" value="0.95">
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="ambient">Shadow Floor Ambient</label>
+        <span class="field-val" id="ambientVal">0.14</span>
+      </div>
+      <input id="ambient" type="range" min="0.04" max="0.35" step="0.01" value="0.14">
+    </div>
+  </div>
+
+  <div class="drawer-section">
+    <div class="drawer-heading">Live AirPods Telemetry</div>
+    <div class="telemetry">
+      <div class="tel-cell"><span>YAW</span><strong id="telYaw">0.0°</strong></div>
+      <div class="tel-cell"><span>PITCH</span><strong id="telPitch">0.0°</strong></div>
+      <div class="tel-cell"><span>LAMP XY</span><strong id="telLamp">0.0, 0.0</strong></div>
+    </div>
+  </div>
+</aside>
+
+<footer class="hud-bottom" aria-label="Artwork Gallery">
+  <div class="hud-group" id="artPills" role="group" aria-label="Flat 2D Artworks"></div>
+
+  <div class="art-meta" id="artMeta">
+    <div class="art-title" id="artTitle">Clockwork Barn-Owl Plaque</div>
+    <div class="art-sub" id="artSub">Flat 2D 3:4 image · NB3 metric depth + OpenGL 3D normals</div>
+  </div>
+
+  <div class="pill hint-pill">
+    <span><span class="kbd">Nod</span> / <span class="kbd">E</span> Proof Mode</span>
+    <span><span class="kbd">Shake</span> / <span class="kbd">←→</span> Next Art</span>
+    <span><span class="kbd">Shift</span> Low Angle</span>
+    <span><span class="kbd">H</span> Film Mode</span>
+  </div>
+</footer>
+
+<script type="module">
+import { AirPodsClient, bindFullscreenButton, isFullscreenActive } from '../../shared/airpods.js';
+
+const ARTWORKS = [
+  {
+    id: 'owl-plaque',
+    label: 'Owl Plaque',
+    title: 'Clockwork Barn-Owl Plaque',
+    subtitle: 'Flat 2D 3:4 print · Sculpted wings & compass cast raymarched shadows onto dark wall',
+    width: 960,
+    height: 1280,
+    heightScale: 0.25,
+    lightZ: 0.44,
+    penumbra: 0.08,
+    spotRadius: 0.92,
+    specPower: 38.0,
+    specStrength: 0.42,
+    ambient: 0.13,
+  },
+  {
+    id: 'banana-drake',
+    label: 'Banana-Drake',
+    title: 'Sunscale Banana-Drake Card',
+    subtitle: 'Flat 2D 3:4 card · Embossed wings, scales & golden banana cast real relief shadows',
+    width: 960,
+    height: 1280,
+    heightScale: 0.24,
+    lightZ: 0.45,
+    penumbra: 0.085,
+    spotRadius: 0.95,
+    specPower: 32.0,
+    specStrength: 0.36,
+    ambient: 0.15,
+  },
+  {
+    id: 'alchemist-desk',
+    label: 'Alchemist Desk',
+    title: 'Alchemist’s Nano-Banana Workbench',
+    subtitle: 'Flat 2D 16:9 scene · Brass astrolabe rings cast shifting shadows onto deep apothecary shelves',
+    width: 1280,
+    height: 720,
+    heightScale: 0.28,
+    lightZ: 0.48,
+    penumbra: 0.09,
+    spotRadius: 1.05,
+    specPower: 46.0,
+    specStrength: 0.48,
+    ambient: 0.14,
+  },
+  {
+    id: 'tokyo-alley',
+    label: 'Tokyo Alley',
+    title: 'Midnight Rainy Tokyo Ramen Alley',
+    subtitle: 'Flat 2D 16:9 photo · Paper lantern, timber post & calico cat relit with wet-street speculars',
+    width: 1280,
+    height: 720,
+    heightScale: 0.30,
+    lightZ: 0.50,
+    penumbra: 0.095,
+    spotRadius: 1.08,
+    specPower: 52.0,
+    specStrength: 0.55,
+    ambient: 0.13,
+  },
+];
+
+const MODE_NAMES = [
+  'NB3 Raymarched Shadows + 3D Normals',
+  'Split Curtain: Flat 2D vs NB3 Depth Shadows',
+  'NB3 X-Ray: Relit | Metric Depth | 3D Normals',
+  'Flat 2D Baseline (No NB3)',
+];
+
+// --- DOM refs ---
+const stageEl = document.getElementById('stage');
+const frameEl = document.getElementById('canvasFrame');
+const canvas = document.getElementById('gl');
+const aimReticle = document.getElementById('aimReticle');
+const curtainUi = document.getElementById('curtainUi');
+const curtainLine = document.getElementById('curtainLine');
+const curtainHandle = document.getElementById('curtainHandle');
+const badgeLeft = document.getElementById('badgeLeft');
+const badgeMid = document.getElementById('badgeMid');
+const badgeRight = document.getElementById('badgeRight');
+const toastEl = document.getElementById('toast');
+const connDot = document.getElementById('connDot');
+const connLabel = document.getElementById('connLabel');
+const artPillsEl = document.getElementById('artPills');
+const artTitleEl = document.getElementById('artTitle');
+const artSubEl = document.getElementById('artSub');
+const grazingBtn = document.getElementById('grazingBtn');
+const sweepBtn = document.getElementById('sweepBtn');
+const recenterBtn = document.getElementById('recenterBtn');
+const settingsBtn = document.getElementById('settingsBtn');
+const fsBtn = document.getElementById('fsBtn');
+const drawer = document.getElementById('settingsDrawer');
+const modeButtons = Array.from(document.querySelectorAll('.seg-btn'));
+
+const inputModeEl = document.getElementById('inputMode');
+const headGainEl = document.getElementById('headGain');
+const headGainVal = document.getElementById('headGainVal');
+const invertXEl = document.getElementById('invertX');
+const invertYEl = document.getElementById('invertY');
+const showReticleEl = document.getElementById('showReticle');
+const heightScaleEl = document.getElementById('heightScale');
+const heightScaleVal = document.getElementById('heightScaleVal');
+const lightZEl = document.getElementById('lightZ');
+const lightZVal = document.getElementById('lightZVal');
+const penumbraEl = document.getElementById('penumbra');
+const penumbraVal = document.getElementById('penumbraVal');
+const spotRadiusEl = document.getElementById('spotRadius');
+const spotRadiusVal = document.getElementById('spotRadiusVal');
+const ambientEl = document.getElementById('ambient');
+const ambientVal = document.getElementById('ambientVal');
+const telYaw = document.getElementById('telYaw');
+const telPitch = document.getElementById('telPitch');
+const telLamp = document.getElementById('telLamp');
+
+// --- State ---
+const state = {
+  artIndex: 0,
+  mode: 0, // 0 = Full NB3, 1 = Split 2D vs NB3, 2 = X-Ray 3-way, 3 = Flat 2D
+  split: 0.48,
+  grazing: false,
+  inputMode: 'auto', // 'auto' | 'mouse' | 'sweep'
+  autoSweep: false,
+  headGain: 1.85,
+  invertX: false,
+  invertY: false,
+  showReticle: true,
+  heightScale: ARTWORKS[0].heightScale,
+  lightZ: ARTWORKS[0].lightZ,
+  penumbra: ARTWORKS[0].penumbra,
+  spotRadius: ARTWORKS[0].spotRadius,
+  ambient: ARTWORKS[0].ambient,
+  specPower: ARTWORKS[0].specPower,
+  specStrength: ARTWORKS[0].specStrength,
+  // Headlamp normalized coords: (-0.5..+0.5 in Y, scaled by aspect in X)
+  targetLx: 0.16,
+  targetLy: 0.14,
+  smoothLx: 0.16,
+  smoothLy: 0.14,
+  smoothLz: 0.44,
+  mouseActive: false,
+  draggingCurtain: false,
+  airpodsConnected: false,
+  chromeHidden: false,
+};
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2100);
+}
+
+// --- WebGL2 Setup ---
+const gl = canvas.getContext('webgl2', {
+  antialias: false,
+  alpha: false,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: false,
+});
+if (!gl) {
+  showToast('WebGL2 is required for real-time NB3 raymarched shadows.');
+  throw new Error('WebGL2 unsupported');
+}
+
+const VERT_SRC = `#version 300 es
+precision highp float;
+const vec2 POS[3] = vec2[3](
+  vec2(-1.0, -1.0),
+  vec2( 3.0, -1.0),
+  vec2(-1.0,  3.0)
+);
+out vec2 vUv;
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+
+const FRAG_SRC = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uColor;
+uniform sampler2D uDepth;
+uniform sampler2D uNormal;
+
+uniform vec3 uLightPos;      // (lx in [-0.5..0.5]*aspect, ly in [-0.5..0.5], lz > 0)
+uniform float uAspect;       // width / height
+uniform float uHeightScale;  // depth relief height
+uniform float uPenumbra;     // soft shadow cone factor
+uniform float uSpotRadius;   // headlamp radial beam radius
+uniform float uAmbient;      // dark ambient floor
+uniform float uSpecPower;
+uniform float uSpecStrength;
+uniform int uMode;           // 0=NB3, 1=Split 2D|NB3, 2=X-Ray 3-band, 3=Flat 2D
+uniform float uSplit;        // split curtain X in [0..1]
+uniform float uGrazing;      // 0 or 1
+
+// Turbo perceptual colormap for NB3 metric depth inspection
+vec3 turboColormap(float x) {
+  const vec4 kRedVec4 = vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234);
+  const vec4 kGreenVec4 = vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333);
+  const vec4 kBlueVec4 = vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771);
+  const vec2 kRedVec2 = vec2(-152.94239396, 59.28637943);
+  const vec2 kGreenVec2 = vec2(4.27729857, 2.82956604);
+  const vec2 kBlueVec2 = vec2(-89.90310912, 27.34824973);
+  x = clamp(x, 0.0, 1.0);
+  vec4 v4 = vec4(1.0, x, x * x, x * x * x);
+  vec2 v2 = v4.zw * v4.z;
+  return clamp(vec3(
+    dot(v4, kRedVec4) + dot(v2, kRedVec2),
+    dot(v4, kGreenVec4) + dot(v2, kGreenVec2),
+    dot(v4, kBlueVec4) + dot(v2, kBlueVec2)
+  ), 0.0, 1.0);
+}
+
+float ign(vec2 fragCoord) {
+  return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
+}
+
+float sampleDepthSmooth(vec2 uv) {
+  // Subtle 5-tap micro-filter suppresses 8-bit JPEG depth quantization without blurring silhouettes
+  vec2 px = 1.0 / vec2(textureSize(uDepth, 0));
+  float c = texture(uDepth, uv).r;
+  float n = texture(uDepth, uv + vec2(0.0, px.y)).r;
+  float s = texture(uDepth, uv - vec2(0.0, px.y)).r;
+  float e = texture(uDepth, uv + vec2(px.x, 0.0)).r;
+  float w = texture(uDepth, uv - vec2(px.x, 0.0)).r;
+  return (c * 4.0 + n + s + e + w) * 0.125;
+}
+
+float raymarchShadow(vec3 P, vec3 L, float nz) {
+  vec3 toLight = L - P;
+  float dist2D = length(toLight.xy);
+  if (dist2D < 0.0005) return 1.0;
+
+  // March up to the headlamp or 0.58 units across the flat canvas (whichever is shorter)
+  float maxT = min(1.0, 0.58 / max(dist2D, 0.001));
+  const int STEPS = 56;
+  float dt = maxT / float(STEPS);
+  float jitter = ign(gl_FragCoord.xy);
+
+  // Slope-aware micro-bias prevents self-shadow acne on tilted surfaces
+  float zBias = (0.0065 + 0.005 * (1.0 - clamp(nz, 0.0, 1.0))) * uHeightScale;
+  vec3 startP = vec3(P.xy, P.z + zBias);
+  vec3 ray = L - startP;
+
+  float shadow = 1.0;
+  float invAspect = 1.0 / uAspect;
+
+  for (int i = 0; i < STEPS; i++) {
+    float t = (float(i) + 0.35 + 0.65 * jitter) * dt;
+    vec3 S = startP + ray * t;
+
+    // Early out if ray already rose above max possible heightfield ceiling
+    if (S.z >= uHeightScale + 0.004) break;
+
+    vec2 sUv = vec2(S.x * invAspect + 0.5, S.y + 0.5);
+    if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) break;
+
+    float h = texture(uDepth, sUv).r * uHeightScale;
+    float diff = h - S.z;
+    if (diff > 0.0) {
+      // Smooth threshold ignores tiny compression noise, casts crisp shadows from real relief
+      float validDiff = smoothstep(0.0, 0.009 * uHeightScale, diff) * diff;
+      float distAlong = t * length(ray);
+      float penumbraWidth = max(0.0035, uPenumbra * distAlong);
+      float occ = clamp(validDiff / penumbraWidth, 0.0, 1.0);
+      shadow = min(shadow, 1.0 - occ);
+      if (shadow < 0.02) {
+        shadow = 0.02;
+        break;
+      }
+    }
+  }
+  return smoothstep(0.0, 1.0, shadow);
+}
+
+vec3 shadeFlat2D(vec3 albedo, vec2 Pxy, vec3 L) {
+  float spotDist = length(Pxy - L.xy);
+  float beam = 1.0 - smoothstep(uSpotRadius * 0.16, uSpotRadius, spotDist);
+  float wide = (1.0 - smoothstep(0.0, uSpotRadius * 1.85, spotDist)) * 0.16;
+  vec3 warmKey = vec3(1.0, 0.96, 0.89);
+  vec3 coolAmb = vec3(0.68, 0.76, 0.92);
+  float direct = (beam * 0.92 + wide) * (1.0 + uGrazing * 0.12);
+  vec3 col = albedo * (coolAmb * (uAmbient + 0.05) + warmKey * direct);
+  return col;
+}
+
+vec3 shadeNB3(vec3 albedo, float depth, vec3 N, vec3 P, vec3 L) {
+  vec3 lightVec = L - P;
+  float dist = length(lightVec);
+  vec3 Ldir = lightVec / max(dist, 0.0001);
+
+  // Soft-edged radial headlamp cone centered on headlamp XY
+  float spotDist = length(P.xy - L.xy);
+  float spotRadius = mix(uSpotRadius, uSpotRadius * 0.78, uGrazing);
+  float beam = 1.0 - smoothstep(spotRadius * 0.14, spotRadius, spotDist);
+  float outerGlow = (1.0 - smoothstep(0.0, spotRadius * 1.85, spotDist)) * 0.15;
+
+  // Heightfield raymarched soft shadow
+  float shadow = raymarchShadow(P, L, N.z);
+
+  // 3D OpenGL surface normal diffuse + subtle wrap
+  float ndl = max(dot(N, Ldir), 0.0);
+  float wrapDiff = clamp((dot(N, Ldir) + 0.14) / 1.14, 0.0, 1.0);
+  float diffuse = mix(ndl, wrapDiff, 0.22);
+
+  // Distance attenuation normalized to default elevation
+  float atten = 1.0 / (0.65 + 0.95 * dist * dist);
+
+  // Blinn-Phong specular highlight driven by NB3 3D normals
+  vec3 V = normalize(vec3(0.0, 0.0, 1.35) - P);
+  vec3 H = normalize(Ldir + V);
+  float ndh = max(dot(N, H), 0.0);
+  float spec = pow(ndh, uSpecPower) * uSpecStrength * smoothstep(0.0, 0.25, ndl);
+
+  // Subtle depth-based ambient occlusion & rim bounce
+  float ao = mix(0.76, 1.04, smoothstep(0.05, 0.85, depth));
+  float keyStrength = (1.42 + uGrazing * 0.45) * atten;
+
+  vec3 warmKey = vec3(1.0, 0.955, 0.87);
+  vec3 coolShadow = vec3(0.56, 0.67, 0.88);
+  vec3 fillTint = vec3(0.95, 0.92, 0.86);
+
+  vec3 directLight = warmKey * (diffuse * keyStrength * beam) * shadow;
+  vec3 bounceLight = fillTint * (0.28 * outerGlow * mix(0.35, 1.0, shadow) * mix(0.5, 1.0, wrapDiff));
+  vec3 ambientLight = coolShadow * (uAmbient * ao);
+
+  // Specular tinted gently toward warm headlamp + albedo sheen
+  vec3 specCol = mix(warmKey, albedo * 1.35, 0.35) * spec * beam * shadow * (1.2 + uGrazing * 0.45);
+
+  return albedo * (ambientLight + directLight + bounceLight) + specCol;
+}
+
+vec3 acesToneMap(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+  vec3 srgb = texture(uColor, vUv).rgb;
+  vec3 albedo = pow(max(srgb, 0.0001), vec3(2.2));
+  float depth = sampleDepthSmooth(vUv);
+  vec3 rawN = texture(uNormal, vUv).rgb;
+  vec3 N = normalize(rawN * 2.0 - 1.0);
+
+  vec2 Pxy = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
+  vec3 P = vec3(Pxy, depth * uHeightScale);
+
+  vec3 outColor;
+
+  if (uMode == 3) {
+    // Pure Flat 2D Baseline
+    outColor = pow(acesToneMap(shadeFlat2D(albedo, Pxy, uLightPos)), vec3(1.0 / 2.2));
+  } else if (uMode == 1) {
+    // Split Curtain: Left = Flat 2D Light, Right = NB3 Raymarched Shadows + 3D Normals
+    vec3 linearCol = (vUv.x < uSplit)
+      ? shadeFlat2D(albedo, Pxy, uLightPos)
+      : shadeNB3(albedo, depth, N, P, uLightPos);
+    outColor = pow(acesToneMap(linearCol), vec3(1.0 / 2.2));
+  } else if (uMode == 2) {
+    // X-Ray 3-band Split: Left = NB3 Relit, Middle = NB3 Metric Depth (Turbo), Right = NB3 3D Normals
+    float band1 = clamp(uSplit, 0.16, 0.72);
+    float band2 = clamp(band1 + 0.28, band1 + 0.14, 0.88);
+    if (vUv.x < band1) {
+      outColor = pow(acesToneMap(shadeNB3(albedo, depth, N, P, uLightPos)), vec3(1.0 / 2.2));
+    } else if (vUv.x < band2) {
+      outColor = turboColormap(depth);
+    } else {
+      outColor = rawN;
+    }
+    // Crisp hairline divider between depth & normal bands
+    float d2 = abs(vUv.x - band2) * float(textureSize(uColor, 0).x);
+    if (d2 < 1.2) {
+      outColor = mix(outColor, vec3(0.35, 0.84, 0.97), 0.9);
+    }
+  } else {
+    // Mode 0: Full NB3 Raymarched Shadows + 3D Normals
+    outColor = pow(acesToneMap(shadeNB3(albedo, depth, N, P, uLightPos)), vec3(1.0 / 2.2));
+  }
+
+  fragColor = vec4(outColor, 1.0);
+}
+`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    console.error(log);
+    throw new Error('Shader compile failed: ' + log);
+  }
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VERT_SRC));
+gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FRAG_SRC));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+  throw new Error('Program link failed: ' + gl.getProgramInfoLog(prog));
+}
+gl.useProgram(prog);
+
+const U = {
+  uColor: gl.getUniformLocation(prog, 'uColor'),
+  uDepth: gl.getUniformLocation(prog, 'uDepth'),
+  uNormal: gl.getUniformLocation(prog, 'uNormal'),
+  uLightPos: gl.getUniformLocation(prog, 'uLightPos'),
+  uAspect: gl.getUniformLocation(prog, 'uAspect'),
+  uHeightScale: gl.getUniformLocation(prog, 'uHeightScale'),
+  uPenumbra: gl.getUniformLocation(prog, 'uPenumbra'),
+  uSpotRadius: gl.getUniformLocation(prog, 'uSpotRadius'),
+  uAmbient: gl.getUniformLocation(prog, 'uAmbient'),
+  uSpecPower: gl.getUniformLocation(prog, 'uSpecPower'),
+  uSpecStrength: gl.getUniformLocation(prog, 'uSpecStrength'),
+  uMode: gl.getUniformLocation(prog, 'uMode'),
+  uSplit: gl.getUniformLocation(prog, 'uSplit'),
+  uGrazing: gl.getUniformLocation(prog, 'uGrazing'),
+};
+gl.uniform1i(U.uColor, 0);
+gl.uniform1i(U.uDepth, 1);
+gl.uniform1i(U.uNormal, 2);
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+// --- Texture Loader & Cache ---
+const texCache = new Map();
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to load ' + url));
+    img.src = url;
+  });
+}
+
+function makeTexture(img, linearFilter = true) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, linearFilter ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linearFilter ? gl.LINEAR : gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  return tex;
+}
+
+async function ensureArtworkTextures(art) {
+  if (texCache.has(art.id)) return texCache.get(art.id);
+  const base = `./assets/${art.id}`;
+  const [cImg, dImg, nImg] = await Promise.all([
+    loadImage(`${base}/color.jpg`),
+    loadImage(`${base}/depth.jpg`),
+    loadImage(`${base}/normal.jpg`),
+  ]);
+  const bundle = {
+    color: makeTexture(cImg, true),
+    depth: makeTexture(dImg, true),
+    normal: makeTexture(nImg, true),
+    width: cImg.naturalWidth || art.width,
+    height: cImg.naturalHeight || art.height,
+  };
+  texCache.set(art.id, bundle);
+  return bundle;
+}
+
+// --- Flat 2D Responsive Frame Sizing ---
+let activeBundle = null;
+function resizeCanvasFrame() {
+  const art = ARTWORKS[state.artIndex];
+  const aspect = art.width / art.height;
+  const rect = stageEl.getBoundingClientRect();
+  const cs = getComputedStyle(stageEl);
+  const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+  const availW = Math.max(200, rect.width - padX);
+  const availH = Math.max(200, rect.height - padY);
+
+  let w = availW;
+  let h = w / aspect;
+  if (h > availH) {
+    h = availH;
+    w = h * aspect;
+  }
+  const cssW = Math.round(w);
+  const cssH = Math.round(h);
+  frameEl.style.width = `${cssW}px`;
+  frameEl.style.height = `${cssH}px`;
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pxW = Math.round(cssW * dpr);
+  const pxH = Math.round(cssH * dpr);
+  if (canvas.width !== pxW || canvas.height !== pxH) {
+    canvas.width = pxW;
+    canvas.height = pxH;
+  }
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resizeCanvasFrame);
+
+// --- Build Artwork Pills ---
+const artButtons = [];
+ARTWORKS.forEach((art, idx) => {
+  const btn = document.createElement('button');
+  btn.className = 'btn';
+  btn.textContent = art.label;
+  btn.setAttribute('aria-pressed', idx === 0 ? 'true' : 'false');
+  btn.addEventListener('click', () => selectArtwork(idx));
+  artPillsEl.appendChild(btn);
+  artButtons.push(btn);
+});
+
+let loadTicket = 0;
+async function selectArtwork(idx, announce = true) {
+  state.artIndex = (idx + ARTWORKS.length) % ARTWORKS.length;
+  const art = ARTWORKS[state.artIndex];
+
+  artButtons.forEach((b, i) => {
+    const active = i === state.artIndex;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  artTitleEl.textContent = art.title;
+  artSubEl.textContent = art.subtitle;
+
+  // Apply tuned defaults for this artwork
+  state.heightScale = art.heightScale;
+  state.lightZ = art.lightZ;
+  state.penumbra = art.penumbra;
+  state.spotRadius = art.spotRadius;
+  state.ambient = art.ambient;
+  state.specPower = art.specPower;
+  state.specStrength = art.specStrength;
+  syncSlidersFromState();
+  resizeCanvasFrame();
+
+  const ticket = ++loadTicket;
+  try {
+    const bundle = await ensureArtworkTextures(art);
+    if (ticket !== loadTicket) return;
+    activeBundle = bundle;
+    if (announce) showToast(art.title);
+    // Warm-preload next artwork silently
+    const nextArt = ARTWORKS[(state.artIndex + 1) % ARTWORKS.length];
+    ensureArtworkTextures(nextArt).catch(() => {});
+  } catch (err) {
+    console.error(err);
+    showToast('Failed to load artwork assets');
+  }
+}
+
+// --- Proof Mode & Split Curtain ---
+function updateCurtainUi() {
+  const showCurtain = state.mode === 1 || state.mode === 2;
+  curtainUi.classList.toggle('visible', showCurtain);
+  if (!showCurtain) return;
+
+  const pct = (state.split * 100).toFixed(2) + '%';
+  curtainLine.style.left = pct;
+  curtainHandle.style.left = pct;
+
+  if (state.mode === 1) {
+    badgeLeft.textContent = 'Flat 2D Light';
+    badgeMid.hidden = true;
+    badgeRight.textContent = 'NB3 Shadows + Normals';
+  } else {
+    const b1 = Math.min(0.72, Math.max(0.16, state.split));
+    const b2 = Math.min(0.88, Math.max(b1 + 0.14, b1 + 0.28));
+    curtainLine.style.left = `${(b1 * 100).toFixed(2)}%`;
+    curtainHandle.style.left = `${(b1 * 100).toFixed(2)}%`;
+    badgeLeft.textContent = 'NB3 Relit 2D';
+    badgeMid.hidden = false;
+    badgeMid.style.left = `${(((b1 + b2) * 0.5) * 100).toFixed(2)}%`;
+    badgeMid.textContent = 'NB3 Depth';
+    badgeRight.textContent = 'NB3 3D Normals';
+  }
+}
+
+function setMode(m, announce = true) {
+  state.mode = (m + 4) % 4;
+  modeButtons.forEach((b) => {
+    const active = Number(b.dataset.mode) === state.mode;
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  updateCurtainUi();
+  if (announce) showToast(MODE_NAMES[state.mode]);
+}
+
+modeButtons.forEach((b) => {
+  b.addEventListener('click', () => setMode(Number(b.dataset.mode)));
+});
+
+function setGrazing(on, announce = true) {
+  state.grazing = Boolean(on);
+  grazingBtn.classList.toggle('active', state.grazing);
+  grazingBtn.setAttribute('aria-pressed', state.grazing ? 'true' : 'false');
+  if (announce) showToast(state.grazing ? 'Low-Angle Grazing Spotlight' : 'Standard Headlamp Angle');
+}
+grazingBtn.addEventListener('click', () => setGrazing(!state.grazing));
+
+function setAutoSweep(on, announce = true) {
+  state.autoSweep = Boolean(on);
+  sweepBtn.classList.toggle('cyan-active', state.autoSweep);
+  sweepBtn.setAttribute('aria-pressed', state.autoSweep ? 'true' : 'false');
+  if (state.autoSweep) {
+    inputModeEl.value = 'sweep';
+    state.inputMode = 'sweep';
+  } else if (state.inputMode === 'sweep') {
+    inputModeEl.value = 'auto';
+    state.inputMode = 'auto';
+  }
+  updateConnectionBadge();
+  if (announce) showToast(state.autoSweep ? 'Auto Spotlight Sweep On' : 'Manual / AirPods Headlamp');
+}
+sweepBtn.addEventListener('click', () => setAutoSweep(!state.autoSweep));
+
+// --- Settings Controls ---
+function syncSlidersFromState() {
+  heightScaleEl.value = state.heightScale.toFixed(2);
+  heightScaleVal.textContent = state.heightScale.toFixed(2);
+  lightZEl.value = state.lightZ.toFixed(2);
+  lightZVal.textContent = state.lightZ.toFixed(2);
+  penumbraEl.value = state.penumbra.toFixed(3);
+  penumbraVal.textContent = state.penumbra.toFixed(3);
+  spotRadiusEl.value = state.spotRadius.toFixed(2);
+  spotRadiusVal.textContent = state.spotRadius.toFixed(2);
+  ambientEl.value = state.ambient.toFixed(2);
+  ambientVal.textContent = state.ambient.toFixed(2);
+  headGainEl.value = state.headGain.toFixed(2);
+  headGainVal.textContent = `${state.headGain.toFixed(2)}×`;
+}
+
+inputModeEl.addEventListener('change', () => {
+  state.inputMode = inputModeEl.value;
+  state.autoSweep = state.inputMode === 'sweep';
+  sweepBtn.classList.toggle('cyan-active', state.autoSweep);
+  sweepBtn.setAttribute('aria-pressed', state.autoSweep ? 'true' : 'false');
+  updateConnectionBadge();
+});
+headGainEl.addEventListener('input', () => {
+  state.headGain = parseFloat(headGainEl.value);
+  headGainVal.textContent = `${state.headGain.toFixed(2)}×`;
+});
+invertXEl.addEventListener('change', () => { state.invertX = invertXEl.checked; });
+invertYEl.addEventListener('change', () => { state.invertY = invertYEl.checked; });
+showReticleEl.addEventListener('change', () => { state.showReticle = showReticleEl.checked; });
+heightScaleEl.addEventListener('input', () => {
+  state.heightScale = parseFloat(heightScaleEl.value);
+  heightScaleVal.textContent = state.heightScale.toFixed(2);
+});
+lightZEl.addEventListener('input', () => {
+  state.lightZ = parseFloat(lightZEl.value);
+  lightZVal.textContent = state.lightZ.toFixed(2);
+});
+penumbraEl.addEventListener('input', () => {
+  state.penumbra = parseFloat(penumbraEl.value);
+  penumbraVal.textContent = state.penumbra.toFixed(3);
+});
+spotRadiusEl.addEventListener('input', () => {
+  state.spotRadius = parseFloat(spotRadiusEl.value);
+  spotRadiusVal.textContent = state.spotRadius.toFixed(2);
+});
+ambientEl.addEventListener('input', () => {
+  state.ambient = parseFloat(ambientEl.value);
+  ambientVal.textContent = state.ambient.toFixed(2);
+});
+
+function toggleSettings(force) {
+  const open = typeof force === 'boolean' ? force : !drawer.classList.contains('open');
+  drawer.classList.toggle('open', open);
+  settingsBtn.classList.toggle('active', open);
+  settingsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+settingsBtn.addEventListener('click', () => toggleSettings());
+
+bindFullscreenButton(fsBtn, document.documentElement);
+
+// --- Fullscreen Auto-Fading Chrome ---
+let fsIdleTimer = null;
+function bumpFsActivity() {
+  document.body.classList.remove('fs-idle');
+  clearTimeout(fsIdleTimer);
+  if (isFullscreenActive() && !drawer.classList.contains('open')) {
+    fsIdleTimer = setTimeout(() => {
+      if (isFullscreenActive() && !drawer.classList.contains('open')) {
+        document.body.classList.add('fs-idle');
+        resizeCanvasFrame();
+      }
+    }, 2400);
+  }
+}
+document.addEventListener('fullscreenchange', () => {
+  bumpFsActivity();
+  setTimeout(resizeCanvasFrame, 60);
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  bumpFsActivity();
+  setTimeout(resizeCanvasFrame, 60);
+});
+window.addEventListener('pointermove', bumpFsActivity, { passive: true });
+window.addEventListener('keydown', bumpFsActivity, { passive: true });
+
+// --- Canvas Pointer & Curtain Drag Interaction ---
+function updateCurtainFromClientX(clientX) {
+  const rect = frameEl.getBoundingClientRect();
+  const u = Math.max(0.06, Math.min(0.94, (clientX - rect.left) / rect.width));
+  state.split = u;
+  updateCurtainUi();
+}
+
+curtainHandle.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  state.draggingCurtain = true;
+  frameEl.classList.add('dragging-curtain');
+  curtainHandle.setPointerCapture(e.pointerId);
+});
+curtainHandle.addEventListener('pointermove', (e) => {
+  if (!state.draggingCurtain) return;
+  updateCurtainFromClientX(e.clientX);
+});
+curtainHandle.addEventListener('pointerup', (e) => {
+  if (!state.draggingCurtain) return;
+  state.draggingCurtain = false;
+  frameEl.classList.remove('dragging-curtain');
+  curtainHandle.releasePointerCapture(e.pointerId);
+});
+curtainHandle.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') { state.split = Math.max(0.08, state.split - 0.04); updateCurtainUi(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { state.split = Math.min(0.92, state.split + 0.04); updateCurtainUi(); e.preventDefault(); }
+});
+
+frameEl.addEventListener('pointermove', (e) => {
+  if (state.draggingCurtain) return;
+  if (state.inputMode === 'sweep') return;
+  if (state.inputMode === 'auto' && state.airpodsConnected) return;
+  const rect = frameEl.getBoundingClientRect();
+  const nx = ((e.clientX - rect.left) / rect.width) - 0.5;
+  const ny = 0.5 - ((e.clientY - rect.top) / rect.height);
+  state.targetLx = Math.max(-0.56, Math.min(0.56, nx * 1.12));
+  state.targetLy = Math.max(-0.56, Math.min(0.56, ny * 1.12));
+  state.mouseActive = true;
+});
+
+frameEl.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  selectArtwork(state.artIndex + 1);
+});
+
+// --- AirPods 3-DOF Headlamp Client ---
+const airpods = new AirPodsClient({
+  onStatus: (connected) => {
+    state.airpodsConnected = connected;
+    updateConnectionBadge();
+    if (connected) showToast('AirPods Pro Connected — Move head to aim headlamp');
+  },
+  onMotion: (m) => {
+    const deg = 180 / Math.PI;
+    telYaw.textContent = `${(m.relYaw * deg).toFixed(1)}°`;
+    telPitch.textContent = `${(m.relPitch * deg).toFixed(1)}°`;
+
+    if (state.inputMode === 'mouse' || state.inputMode === 'sweep') return;
+
+    // 14 ms gyro lead for zero-lag headlamp feel
+    const leadS = 0.014;
+    const yawLead = m.relYaw + (m.gz || 0) * leadS;
+    const pitchLead = m.relPitch + (m.gx || 0) * leadS;
+
+    // CoreMotion: +Z yaw is left, +X pitch is up
+    // Turning head RIGHT (relYaw < 0) moves headlamp RIGHT (+X)
+    const sx = state.invertX ? 1 : -1;
+    const sy = state.invertY ? -1 : 1;
+    const lx = sx * Math.sin(yawLead) * 0.65 * state.headGain;
+    const ly = sy * Math.sin(pitchLead) * 0.65 * state.headGain;
+
+    state.targetLx = Math.max(-0.62, Math.min(0.62, lx));
+    state.targetLy = Math.max(-0.62, Math.min(0.62, ly));
+  },
+  onGesture: (g) => {
+    if (g.type === 'shake') {
+      selectArtwork(state.artIndex + 1);
+    } else if (g.type === 'nod') {
+      setMode(state.mode + 1);
+    } else if (g.type === 'tap') {
+      setGrazing(!state.grazing);
+    }
+  },
+});
+
+function updateConnectionBadge() {
+  if (state.inputMode === 'sweep') {
+    connDot.className = 'status-dot demo';
+    connLabel.textContent = 'Auto Sweep';
+  } else if (state.airpodsConnected && state.inputMode === 'auto') {
+    connDot.className = 'status-dot connected';
+    connLabel.textContent = 'AirPods Live';
+  } else {
+    connDot.className = 'status-dot demo';
+    connLabel.textContent = 'Mouse Aim';
+  }
+}
+
+recenterBtn.addEventListener('click', () => {
+  airpods.recenter();
+  state.targetLx = 0.0;
+  state.targetLy = 0.04;
+  showToast('Headlamp Recentered');
+});
+
+// --- Keyboard Shortcuts ---
+window.addEventListener('keydown', (e) => {
+  if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === '1') setMode(0);
+  else if (k === '2') setMode(1);
+  else if (k === '3') setMode(2);
+  else if (k === '4') setMode(3);
+  else if (k === 'e') setMode(state.mode + 1);
+  else if (k === 'x' || e.key === 'ArrowRight') selectArtwork(state.artIndex + 1);
+  else if (e.key === 'ArrowLeft') selectArtwork(state.artIndex - 1);
+  else if (e.key === 'Shift') setGrazing(!state.grazing);
+  else if (k === ' ') { e.preventDefault(); setAutoSweep(!state.autoSweep); }
+  else if (k === 'r') recenterBtn.click();
+  else if (k === 's') toggleSettings();
+  else if (k === 'h') {
+    state.chromeHidden = !state.chromeHidden;
+    document.body.classList.toggle('chrome-hidden', state.chromeHidden);
+    setTimeout(resizeCanvasFrame, 60);
+  } else if (k === 'f') {
+    fsBtn.click();
+  }
+});
+
+// --- Main 60 fps Render Loop ---
+let lastT = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastT) * 0.001));
+  lastT = now;
+
+  // Auto spotlight sweep when enabled (or gentle idle drift before mouse/AirPods input)
+  const useSweep = state.inputMode === 'sweep' || (!state.airpodsConnected && !state.mouseActive && !reducedMotion);
+  if (useSweep) {
+    const t = now * 0.00085;
+    state.targetLx = Math.sin(t) * 0.36;
+    state.targetLy = Math.sin(t * 1.7 + 0.5) * 0.24 + 0.05;
+  }
+
+  // Velocity-adaptive exponential smoothing: crisp & instant on fast head turns, silky still on hold
+  const errX = state.targetLx - state.smoothLx;
+  const errY = state.targetLy - state.smoothLy;
+  const speed = Math.hypot(errX, errY);
+  const rate = state.airpodsConnected ? (18.0 + Math.min(28.0, speed * 90.0)) : 22.0;
+  const alpha = 1.0 - Math.exp(-rate * dt);
+  state.smoothLx += errX * alpha;
+  state.smoothLy += errY * alpha;
+
+  const targetLz = state.grazing ? Math.max(0.24, state.lightZ * 0.62) : state.lightZ;
+  state.smoothLz += (targetLz - state.smoothLz) * (1.0 - Math.exp(-10.0 * dt));
+
+  telLamp.textContent = `${state.smoothLx.toFixed(2)}, ${state.smoothLy.toFixed(2)}`;
+
+  // Position subtle headlamp aim reticle over the flat canvas
+  const showDot = state.showReticle && !state.chromeHidden && state.mode !== 2;
+  aimReticle.classList.toggle('visible', showDot);
+  if (showDot) {
+    const rx = Math.max(2, Math.min(98, (state.smoothLx + 0.5) * 100));
+    const ry = Math.max(2, Math.min(98, (0.5 - state.smoothLy) * 100));
+    aimReticle.style.left = `${rx}%`;
+    aimReticle.style.top = `${ry}%`;
+  }
+
+  if (!activeBundle) return;
+
+  const aspect = activeBundle.width / activeBundle.height;
+  gl.useProgram(prog);
+  gl.bindVertexArray(vao);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, activeBundle.color);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, activeBundle.depth);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, activeBundle.normal);
+
+  gl.uniform3f(U.uLightPos, state.smoothLx * aspect, state.smoothLy, state.smoothLz);
+  gl.uniform1f(U.uAspect, aspect);
+  gl.uniform1f(U.uHeightScale, state.heightScale);
+  gl.uniform1f(U.uPenumbra, state.penumbra);
+  gl.uniform1f(U.uSpotRadius, state.spotRadius);
+  gl.uniform1f(U.uAmbient, state.ambient);
+  gl.uniform1f(U.uSpecPower, state.specPower);
+  gl.uniform1f(U.uSpecStrength, state.specStrength);
+  gl.uniform1i(U.uMode, state.mode);
+  gl.uniform1f(U.uSplit, state.split);
+  gl.uniform1f(U.uGrazing, state.grazing ? 1.0 : 0.0);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// --- Boot ---
+syncSlidersFromState();
+updateConnectionBadge();
+setMode(0, false);
+selectArtwork(0, false);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
