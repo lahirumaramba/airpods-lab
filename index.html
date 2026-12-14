@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AirPods Lab — Spatial Motion Experiments</title>
+  <title>Spatial Motion Experiments | AirPods Lab</title>
   <style>
     :root {
       --bg: #05070c;
@@ -262,32 +262,33 @@
       </div>
     </header>
 
-    <section class="grid">
+    <main>
+    <section class="grid" aria-label="Interactive spatial experiments">
       <a class="card" href="./apps/3d-targets/">
         <div>
           <div class="card-top">
-            <div class="icon-box">🎯</div>
+            <div class="icon-box" aria-hidden="true">🎯</div>
             <span class="tag">Three.js</span>
           </div>
           <h2>3D Target Range</h2>
           <p>
-            A pure-AirPods tribute to Johnny Chung Lee's glasses-free 3D desktop VR demo. Targets protrude out past the monitor glass with real cast shadows, chrome stalks, nod-to-shatter 3D shards, and 3D spatial audio.
+            Glasses-free off-axis 3D portal inspired by Johnny Chung Lee. Protruding bullseyes break out across an inset 3D portal frame with real-time cast shadows, metric square chamber grids, display-size calibration, nod-to-shatter shards, 3D HRTF audio, and opt-in 6-DOF Eye + AirPods fusion.
           </p>
           <div class="chips">
-            <span class="chip">Off-Axis 3D</span>
+            <span class="chip">Portal Frame Pop-Out</span>
             <span class="chip">Cast Shadows</span>
-            <span class="chip">Tilt / Turn Modes</span>
-            <span class="chip">Nod / Shake</span>
+            <span class="chip">Screen Calibrated</span>
+            <span class="chip">AirPods + 6-DOF Hybrid</span>
             <span class="chip">3D Audio</span>
           </div>
         </div>
-        <div class="cta">Launch 3D Target Range →</div>
+        <div class="cta">Launch 3D Target Range</div>
       </a>
 
       <a class="card" href="./apps/glass-head/">
         <div>
           <div class="card-top">
-            <div class="icon-box">🧊</div>
+            <div class="icon-box" aria-hidden="true">🧊</div>
             <span class="tag">WebGL2</span>
           </div>
           <h2>Glass Head Visualizer</h2>
@@ -301,7 +302,7 @@
             <span class="chip">Gesture Bursts</span>
           </div>
         </div>
-        <div class="cta">Launch Glass Head →</div>
+        <div class="cta">Launch Glass Head</div>
       </a>
 
       <a class="card" href="./apps/glass-head-three/">
@@ -325,7 +326,7 @@
       </a>
     </section>
 
-    <section class="setup-box">
+    <section class="setup-box" aria-label="macOS bridge setup instructions">
       <h3>🎧 Connect Your Live AirPods Pro (macOS 14+)</h3>
       <p>
         Browsers cannot read Apple's CoreMotion headphone API directly, so Mac users run a tiny open-source Swift menu-bar bridge (~100 lines, zero dependencies, zero risk to your AirPods). Once running, every demo above auto-connects over <code>ws://127.0.0.1:8765</code>.
@@ -334,6 +335,7 @@
 cd airpods-lab
 ./run.sh</pre>
     </section>
+    </main>
 
     <footer>
       <span>Built by <a href="https://github.com/lahirumaramba" target="_blank" rel="noopener">@lahirumaramba</a></span>
@@ -346,15 +348,22 @@ cd airpods-lab
       const dot = document.getElementById('bridgeDot');
       const label = document.getElementById('bridgeLabel');
 
+      let activeSock = null;
+      let retryTimer = null;
+
       function pollBridge() {
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
         try {
           const ws = new WebSocket('ws://127.0.0.1:8765');
+          activeSock = ws;
           ws.onopen = () => {
+            if (ws !== activeSock) return;
             dot.className = 'dot wait';
             label.textContent = 'Mac Bridge Connected · Put in AirPods Pro';
-            ws.send(JSON.stringify({ type: 'ping' }));
+            try { ws.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
           };
           ws.onmessage = (ev) => {
+            if (ws !== activeSock) return;
             try {
               const msg = JSON.parse(ev.data);
               if (msg.type === 'motion' || (msg.type === 'status' && msg.airpodsConnected)) {
@@ -365,12 +374,16 @@ cd airpods-lab
             } catch (_) {}
           };
           ws.onclose = () => {
+            if (ws !== activeSock) return;
+            activeSock = null;
             dot.className = 'dot off';
             label.textContent = 'Web Mode · Mac Bridge Offline';
-            setTimeout(pollBridge, 2000);
+            retryTimer = setTimeout(pollBridge, 2000);
           };
           ws.onerror = () => { try { ws.close(); } catch (_) {} };
-        } catch (_) {}
+        } catch (_) {
+          retryTimer = setTimeout(pollBridge, 2000);
+        }
       }
       pollBridge();
     })();

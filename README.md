@@ -1,8 +1,8 @@
 # AirPods Lab 🎧✨
 
-A collection of interactive web apps & spatial 3D experiments powered purely by the hidden 100 Hz motion sensors inside **Apple AirPods Pro**—no webcam, no external trackers, works in pitch darkness.
+A collection of interactive web apps & spatial 3D experiments powered by the hidden 100 Hz motion sensors inside **Apple AirPods Pro**—works in pitch darkness with zero webcam required by default, plus optional 6-DOF Eye + AirPods fusion for 1:1 full-screen holography.
 
-**Live Web Hub (works with Mouse / Phone Gyro / Auto Orbit, and auto-connects to your Mac AirPods Bridge):**
+**Live Web Hub (works with Mouse / Auto Orbit / 6-DOF Eye Tracking, and auto-connects to your Mac AirPods Bridge):**
 👉 `https://lahirumaramba.github.io/airpods-lab/`
 
 ---
@@ -11,7 +11,7 @@ A collection of interactive web apps & spatial 3D experiments powered purely by 
 
 | App | Description | Direct Path |
 |---|---|---|
-| **🎯 3D Target Range** | Three.js off-axis 3D protruding targets (tribute to Johnny Chung Lee) with real-time cast shadows, PBR bullseyes on chrome stalks, Tilt & Turn AirPods modes, nod-to-shatter 3D shards, shake-to-reset, cheek-tap slow-mo, and 3D HRTF audio. | `apps/3d-targets/` |
+| **🎯 3D Target Range** | Three.js off-axis 3D portal (tribute to Johnny Chung Lee) featuring an **inset 3D passe-partout portal frame** so protruding targets break out across the frame without physical bezel clipping, real-time cast shadows on seam-aligned square metric walls, physical display-size calibration, 3D diegetic sight & depth readout, Tilt / Orbit / Spherical Camera POV / opt-in **6-DOF Eye + AirPods Hybrid** modes, nod-to-shatter shards, and 3D HRTF audio. | `apps/3d-targets/` |
 | **🧊 Glass Head Visualizer** | Abstract glowing translucent WebGL2 glass sculpture with floating AirPods indicators that mirrors live 3D head orientation and fires reactive light waves & 3D halos on nods, shakes, and cheek taps. | `apps/glass-head/` |
 
 ---
@@ -23,7 +23,7 @@ airpods-lab/
 ├── index.html               # AirPods Lab web hub (GitHub Pages root)
 ├── run.sh                   # One-command macOS build + launch script
 ├── shared/
-│   └── airpods.js           # Shared AirPods WebSocket client, gestures, Three.js off-axis camera & fullscreen helper
+│   └── airpods.js           # Shared AirPods WebSocket client, gestures, Three.js off-axis camera, display-size optics & opt-in 6-DOF eye tracker
 ├── bridge/                  # Shared native macOS Swift menu-bar bridge
 │   ├── AirPodsBridge.swift  # CMHeadphoneMotionManager -> ws://127.0.0.1:8765 (pure RFC 6455)
 │   ├── Info.plist           # NSMotionUsageDescription
@@ -31,12 +31,20 @@ airpods-lab/
 │   └── test-bridge.py       # Standalone CLI debugger (tests bridge without browser)
 └── apps/
     ├── 3d-targets/
-    │   └── index.html       # Three.js Off-Axis 3D Target Range (PBR + Shadows)
+    │   └── index.html       # Three.js Off-Axis 3D Target Portal (Cast Shadows + Passe-Partout Frame + 6-DOF Hybrid)
     └── glass-head/
         └── index.html       # WebGL2 Glowing Glass Head & Gesture Showcase
 ```
 
-Every app under `apps/` imports `shared/airpods.js`, auto-connects to the local macOS bridge (`ws://127.0.0.1:8765`), and falls back to Mouse/Trackpad or Auto Orbit when offline.
+Every app under `apps/` imports `shared/airpods.js`, auto-connects to the local macOS bridge (`ws://127.0.0.1:8765`), and falls back cleanly to Mouse/Trackpad or Auto Orbit when offline.
+
+---
+
+## Getting the Full-Screen "Real 3D" Pop-Out (`3d-targets`)
+
+1. **Enter Fullscreen (`F`) in a dim room:** The outer passe-partout margin is pure `#000000` so it disappears into your display bezel while the HUD auto-fades after 2.4 seconds. Protruding `z > 0` targets visibly cross over and **occlude** the lit 3D virtual portal frame without ever getting sliced off by your physical monitor edge (*avoiding stereo/portal window violation*).
+2. **Match your screen size (`Auto Screen` / `14" Laptop` / `16" Laptop` / `27" Monitor`):** Calibrates the physical viewing-distance-to-screen ratio (`ez`) and metric centimeter depth readouts so the virtual chamber stays world-locked instead of shearing.
+3. **Eliminate flat-screen stereo conflict:** Close one eye for instant monocular pop-out, or switch tracking to **`6-DOF Hybrid (Webcam Eye + AirPods)`** (and pick `Right Eye` / `Left Eye` in **Tune** if viewing monocularly) for true 1:1 metric lateral + depth head translation fused with 100 Hz AirPods gestures.
 
 ---
 
@@ -68,9 +76,9 @@ cd airpods-lab
 Off-axis 3D aligns strictly to the **tracked viewpoint**. To make floating targets visibly stick out of your flat monitor *on video*:
 
 1. In macOS **Bluetooth → AirPods Pro**, temporarily toggle off **Automatic Ear Detection** so a single earbud streams motion data out of your ear.
-2. Tape one AirPod to the back of your phone/camera with painter's tape.
-3. In **3D Target Range**, switch the mode dropdown to **`AirPods: Taped to Camera`**, press **`Space`** while pointing straight at the monitor, and press **`H`** for **Clean Film Mode**.
-4. Dim the room lights and smoothly pan your camera left, right, up, and down in front of your display!
+2. Tape one AirPod upright to the back of your phone/camera with painter's tape.
+3. In **3D Target Range**, switch the mode dropdown to **`AirPods: Taped to Camera (POV)`** (which uses exact 3D spherical orbit kinematics around the screen center), press **`Space`** while pointing straight at the monitor, and press **`F`** + **`H`** for **Full-Screen Clean Film Mode**.
+4. Dim the room lights and smoothly orbit your camera left, right, up, and down while keeping the monitor centered!
 
 ---
 
@@ -78,9 +86,10 @@ Off-axis 3D aligns strictly to the **tracked viewpoint**. To make floating targe
 
 | Action | AirPods | Mouse / Keyboard |
 |---|---|---|
-| Shift 3D perspective | Lean / tilt head | Move cursor / scroll wheel |
+| Shift 3D perspective | Lean / tilt head (or 6-DOF Hybrid) | Move cursor / scroll wheel |
 | Fire & shatter target | **Quick Nod** | Left click |
 | Shockwave / fresh wave | **Quick Head Shake** | Right click or `X` |
 | Bullet-time slow motion | **Light cheek / stem tap** | Hold `Shift` |
 | Recenter origin | Menu bar or `Space` | `Space` or `R` |
+| Fullscreen portal | — | `F` |
 | Hide HUD (clean filming) | — | `H` |
