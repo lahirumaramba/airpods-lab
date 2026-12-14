@@ -501,7 +501,12 @@
     <button class="btn" id="sweepBtn" aria-pressed="false" title="Toggle Auto Spotlight Sweep (Space)">Sweep</button>
     <button class="btn" id="recenterBtn" title="Recenter AirPods Headlamp (R)">Recenter</button>
     <button class="btn" id="settingsBtn" aria-expanded="false" aria-controls="settingsDrawer" title="Shader & Sensor Settings (S)">Settings</button>
-    <button class="btn" id="fsBtn" aria-pressed="false" title="Fullscreen (F)">Fullscreen</button>
+    <button class="btn" id="fsBtn" aria-pressed="false" title="Fullscreen (F)">
+      <svg id="fsIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+      </svg>
+      <span>Fullscreen</span>
+    </button>
   </div>
 </header>
 
@@ -574,23 +579,30 @@
     <div class="field">
       <div class="field-row">
         <label for="penumbra">Shadow Softness</label>
-        <span class="field-val" id="penumbraVal">0.085</span>
+        <span class="field-val" id="penumbraVal">0.26</span>
       </div>
-      <input id="penumbra" type="range" min="0.02" max="0.22" step="0.005" value="0.085">
+      <input id="penumbra" type="range" min="0.06" max="0.50" step="0.01" value="0.26">
+    </div>
+    <div class="field">
+      <div class="field-row">
+        <label for="shadowStrength">Shadow Strength</label>
+        <span class="field-val" id="shadowStrengthVal">0.66</span>
+      </div>
+      <input id="shadowStrength" type="range" min="0.20" max="0.95" step="0.02" value="0.66">
     </div>
     <div class="field">
       <div class="field-row">
         <label for="spotRadius">Beam Cone Radius</label>
-        <span class="field-val" id="spotRadiusVal">0.95</span>
+        <span class="field-val" id="spotRadiusVal">1.22</span>
       </div>
-      <input id="spotRadius" type="range" min="0.45" max="1.60" step="0.05" value="0.95">
+      <input id="spotRadius" type="range" min="0.55" max="1.90" step="0.05" value="1.22">
     </div>
     <div class="field">
       <div class="field-row">
         <label for="ambient">Shadow Floor Ambient</label>
-        <span class="field-val" id="ambientVal">0.14</span>
+        <span class="field-val" id="ambientVal">0.26</span>
       </div>
-      <input id="ambient" type="range" min="0.04" max="0.35" step="0.01" value="0.14">
+      <input id="ambient" type="range" min="0.08" max="0.48" step="0.01" value="0.26">
     </div>
   </div>
 
@@ -628,61 +640,65 @@ const ARTWORKS = [
     id: 'owl-plaque',
     label: 'Owl Plaque',
     title: 'Clockwork Barn-Owl Plaque',
-    subtitle: 'Flat 2D 3:4 print · Sculpted wings & compass cast raymarched shadows onto dark wall',
+    subtitle: 'Flat 2D 3:4 print · Sculpted wings & compass cast soft spotlight shadows onto dark wall',
     width: 960,
     height: 1280,
-    heightScale: 0.25,
-    lightZ: 0.44,
-    penumbra: 0.08,
-    spotRadius: 0.92,
-    specPower: 38.0,
-    specStrength: 0.42,
-    ambient: 0.13,
+    heightScale: 0.22,
+    lightZ: 0.54,
+    penumbra: 0.26,
+    shadowStrength: 0.66,
+    spotRadius: 1.22,
+    specPower: 26.0,
+    specStrength: 0.26,
+    ambient: 0.26,
   },
   {
     id: 'banana-drake',
     label: 'Banana-Drake',
     title: 'Sunscale Banana-Drake Card',
-    subtitle: 'Flat 2D 3:4 card · Embossed wings, scales & golden banana cast real relief shadows',
+    subtitle: 'Flat 2D 3:4 card · Embossed wings, scales & golden banana cast soft relief shadows',
     width: 960,
     height: 1280,
-    heightScale: 0.24,
-    lightZ: 0.45,
-    penumbra: 0.085,
-    spotRadius: 0.95,
-    specPower: 32.0,
-    specStrength: 0.36,
-    ambient: 0.15,
+    heightScale: 0.21,
+    lightZ: 0.55,
+    penumbra: 0.27,
+    shadowStrength: 0.64,
+    spotRadius: 1.24,
+    specPower: 24.0,
+    specStrength: 0.24,
+    ambient: 0.28,
   },
   {
     id: 'alchemist-desk',
     label: 'Alchemist Desk',
     title: 'Alchemist’s Nano-Banana Workbench',
-    subtitle: 'Flat 2D 16:9 scene · Brass astrolabe rings cast shifting shadows onto deep apothecary shelves',
+    subtitle: 'Flat 2D 16:9 scene · Brass astrolabe rings cast diffused shadows onto deep apothecary shelves',
     width: 1280,
     height: 720,
-    heightScale: 0.28,
-    lightZ: 0.48,
-    penumbra: 0.09,
-    spotRadius: 1.05,
-    specPower: 46.0,
-    specStrength: 0.48,
-    ambient: 0.14,
+    heightScale: 0.25,
+    lightZ: 0.58,
+    penumbra: 0.28,
+    shadowStrength: 0.68,
+    spotRadius: 1.32,
+    specPower: 30.0,
+    specStrength: 0.30,
+    ambient: 0.26,
   },
   {
     id: 'tokyo-alley',
     label: 'Tokyo Alley',
     title: 'Midnight Rainy Tokyo Ramen Alley',
-    subtitle: 'Flat 2D 16:9 photo · Paper lantern, timber post & calico cat relit with wet-street speculars',
+    subtitle: 'Flat 2D 16:9 photo · Paper lantern, timber post & calico cat relit with soft wet-street sheen',
     width: 1280,
     height: 720,
-    heightScale: 0.30,
-    lightZ: 0.50,
-    penumbra: 0.095,
-    spotRadius: 1.08,
-    specPower: 52.0,
-    specStrength: 0.55,
-    ambient: 0.13,
+    heightScale: 0.26,
+    lightZ: 0.60,
+    penumbra: 0.28,
+    shadowStrength: 0.68,
+    spotRadius: 1.35,
+    specPower: 34.0,
+    specStrength: 0.36,
+    ambient: 0.25,
   },
 ];
 
@@ -715,6 +731,7 @@ const sweepBtn = document.getElementById('sweepBtn');
 const recenterBtn = document.getElementById('recenterBtn');
 const settingsBtn = document.getElementById('settingsBtn');
 const fsBtn = document.getElementById('fsBtn');
+const fsIcon = document.getElementById('fsIcon');
 const drawer = document.getElementById('settingsDrawer');
 const modeButtons = Array.from(document.querySelectorAll('.seg-btn'));
 
@@ -730,6 +747,8 @@ const lightZEl = document.getElementById('lightZ');
 const lightZVal = document.getElementById('lightZVal');
 const penumbraEl = document.getElementById('penumbra');
 const penumbraVal = document.getElementById('penumbraVal');
+const shadowStrengthEl = document.getElementById('shadowStrength');
+const shadowStrengthVal = document.getElementById('shadowStrengthVal');
 const spotRadiusEl = document.getElementById('spotRadius');
 const spotRadiusVal = document.getElementById('spotRadiusVal');
 const ambientEl = document.getElementById('ambient');
@@ -753,6 +772,7 @@ const state = {
   heightScale: ARTWORKS[0].heightScale,
   lightZ: ARTWORKS[0].lightZ,
   penumbra: ARTWORKS[0].penumbra,
+  shadowStrength: ARTWORKS[0].shadowStrength,
   spotRadius: ARTWORKS[0].spotRadius,
   ambient: ARTWORKS[0].ambient,
   specPower: ARTWORKS[0].specPower,
@@ -762,7 +782,7 @@ const state = {
   targetLy: 0.14,
   smoothLx: 0.16,
   smoothLy: 0.14,
-  smoothLz: 0.44,
+  smoothLz: ARTWORKS[0].lightZ,
   mouseActive: false,
   draggingCurtain: false,
   airpodsConnected: false,
@@ -817,9 +837,10 @@ uniform sampler2D uNormal;
 
 uniform vec3 uLightPos;      // (lx in [-0.5..0.5]*aspect, ly in [-0.5..0.5], lz > 0)
 uniform float uAspect;       // width / height
-uniform float uHeightScale;  // depth relief height
-uniform float uPenumbra;     // soft shadow cone factor
-uniform float uSpotRadius;   // headlamp radial beam radius
+uniform float uHeightScale;    // depth relief height
+uniform float uPenumbra;       // soft shadow cone factor
+uniform float uShadowStrength; // 0..1 max cast shadow darkening
+uniform float uSpotRadius;     // headlamp radial beam radius
 uniform float uAmbient;      // dark ambient floor
 uniform float uSpecPower;
 uniform float uSpecStrength;
@@ -865,26 +886,28 @@ float raymarchShadow(vec3 P, vec3 L, float nz) {
   float dist2D = length(toLight.xy);
   if (dist2D < 0.0005) return 1.0;
 
-  // March up to the headlamp or 0.58 units across the flat canvas (whichever is shorter)
-  float maxT = min(1.0, 0.58 / max(dist2D, 0.001));
-  const int STEPS = 56;
+  // March toward the headlamp up to 0.56 units across the flat canvas
+  float maxT = min(1.0, 0.56 / max(dist2D, 0.001));
+  const int STEPS = 64;
   float dt = maxT / float(STEPS);
   float jitter = ign(gl_FragCoord.xy);
 
-  // Slope-aware micro-bias prevents self-shadow acne on tilted surfaces
-  float zBias = (0.0065 + 0.005 * (1.0 - clamp(nz, 0.0, 1.0))) * uHeightScale;
+  // Slope-aware micro-bias prevents self-shadow acne on curved surfaces
+  float zBias = (0.008 + 0.006 * (1.0 - clamp(nz, 0.0, 1.0))) * uHeightScale;
   vec3 startP = vec3(P.xy, P.z + zBias);
   vec3 ray = L - startP;
+  float rayLen = length(ray);
 
-  float shadow = 1.0;
+  float vis = 1.0;
   float invAspect = 1.0 / uAspect;
+  // Soft area-light emitter radius keeps contact edges velvety rather than razor-sharp
+  float emitterSoftness = mix(0.015, 0.009, uGrazing);
 
   for (int i = 0; i < STEPS; i++) {
-    float t = (float(i) + 0.35 + 0.65 * jitter) * dt;
+    float t = (float(i) + 0.30 + 0.70 * jitter) * dt;
     vec3 S = startP + ray * t;
 
-    // Early out if ray already rose above max possible heightfield ceiling
-    if (S.z >= uHeightScale + 0.004) break;
+    if (S.z >= uHeightScale + 0.005) break;
 
     vec2 sUv = vec2(S.x * invAspect + 0.5, S.y + 0.5);
     if (sUv.x < 0.002 || sUv.x > 0.998 || sUv.y < 0.002 || sUv.y > 0.998) break;
@@ -892,30 +915,36 @@ float raymarchShadow(vec3 P, vec3 L, float nz) {
     float h = texture(uDepth, sUv).r * uHeightScale;
     float diff = h - S.z;
     if (diff > 0.0) {
-      // Smooth threshold ignores tiny compression noise, casts crisp shadows from real relief
-      float validDiff = smoothstep(0.0, 0.009 * uHeightScale, diff) * diff;
-      float distAlong = t * length(ray);
-      float penumbraWidth = max(0.0035, uPenumbra * distAlong);
-      float occ = clamp(validDiff / penumbraWidth, 0.0, 1.0);
-      shadow = min(shadow, 1.0 - occ);
-      if (shadow < 0.02) {
-        shadow = 0.02;
+      // Ignore tiny compression ripples while softly feathering real 3D relief shadows
+      float cleanDiff = max(0.0, diff - 0.003 * uHeightScale);
+      float distAlong = t * rayLen;
+      float penumbraWidth = emitterSoftness + uPenumbra * distAlong;
+      float occ = smoothstep(0.0, penumbraWidth, cleanDiff);
+      // Soft exponential distance fade so distant cast shadows diffuse gently into ambient light
+      float distFade = exp(-distAlong * 1.15);
+      vis = min(vis, 1.0 - occ * distFade);
+      if (vis < 0.01) {
+        vis = 0.01;
         break;
       }
     }
   }
-  return smoothstep(0.0, 1.0, shadow);
+
+  // Smooth S-curve feathering + soft shadow floor (Genevieve-style diffused studio spotlight)
+  float softVis = vis * vis * (3.0 - 2.0 * vis);
+  float strength = clamp(uShadowStrength + uGrazing * 0.12, 0.0, 0.92);
+  return mix(1.0 - strength, 1.0, softVis);
 }
 
 vec3 shadeFlat2D(vec3 albedo, vec2 Pxy, vec3 L) {
   float spotDist = length(Pxy - L.xy);
-  float beam = 1.0 - smoothstep(uSpotRadius * 0.16, uSpotRadius, spotDist);
-  float wide = (1.0 - smoothstep(0.0, uSpotRadius * 1.85, spotDist)) * 0.16;
-  vec3 warmKey = vec3(1.0, 0.96, 0.89);
-  vec3 coolAmb = vec3(0.68, 0.76, 0.92);
-  float direct = (beam * 0.92 + wide) * (1.0 + uGrazing * 0.12);
-  vec3 col = albedo * (coolAmb * (uAmbient + 0.05) + warmKey * direct);
-  return col;
+  float spotRadius = mix(uSpotRadius, uSpotRadius * 0.84, uGrazing);
+  float beam = 1.0 - smoothstep(spotRadius * 0.08, spotRadius, spotDist);
+  float wide = (1.0 - smoothstep(0.0, spotRadius * 1.95, spotDist)) * 0.24;
+  vec3 warmKey = vec3(1.0, 0.97, 0.92);
+  vec3 coolAmb = vec3(0.76, 0.82, 0.93);
+  float direct = (beam * 0.86 + wide) * (1.0 + uGrazing * 0.08);
+  return albedo * (coolAmb * (uAmbient + 0.04) + warmKey * direct);
 }
 
 vec3 shadeNB3(vec3 albedo, float depth, vec3 N, vec3 P, vec3 L) {
@@ -925,41 +954,41 @@ vec3 shadeNB3(vec3 albedo, float depth, vec3 N, vec3 P, vec3 L) {
 
   // Soft-edged radial headlamp cone centered on headlamp XY
   float spotDist = length(P.xy - L.xy);
-  float spotRadius = mix(uSpotRadius, uSpotRadius * 0.78, uGrazing);
-  float beam = 1.0 - smoothstep(spotRadius * 0.14, spotRadius, spotDist);
-  float outerGlow = (1.0 - smoothstep(0.0, spotRadius * 1.85, spotDist)) * 0.15;
+  float spotRadius = mix(uSpotRadius, uSpotRadius * 0.84, uGrazing);
+  float beam = 1.0 - smoothstep(spotRadius * 0.08, spotRadius, spotDist);
+  float outerGlow = (1.0 - smoothstep(0.0, spotRadius * 1.95, spotDist)) * 0.24;
 
-  // Heightfield raymarched soft shadow
+  // Softly diffused heightfield raymarched shadow
   float shadow = raymarchShadow(P, L, N.z);
 
-  // 3D OpenGL surface normal diffuse + subtle wrap
+  // Soft wrapped 3D OpenGL surface normal diffuse (sculptural without harsh black creases)
   float ndl = max(dot(N, Ldir), 0.0);
-  float wrapDiff = clamp((dot(N, Ldir) + 0.14) / 1.14, 0.0, 1.0);
-  float diffuse = mix(ndl, wrapDiff, 0.22);
+  float wrapDiff = clamp((dot(N, Ldir) + 0.34) / 1.34, 0.0, 1.0);
+  float diffuse = mix(ndl, wrapDiff, 0.42);
 
-  // Distance attenuation normalized to default elevation
-  float atten = 1.0 / (0.65 + 0.95 * dist * dist);
+  // Gentle distance attenuation normalized to elevated studio lamp distance
+  float atten = 1.0 / (0.72 + 0.62 * dist * dist);
 
-  // Blinn-Phong specular highlight driven by NB3 3D normals
-  vec3 V = normalize(vec3(0.0, 0.0, 1.35) - P);
+  // Subtle satin Blinn-Phong specular highlight driven by NB3 3D normals
+  vec3 V = normalize(vec3(0.0, 0.0, 1.45) - P);
   vec3 H = normalize(Ldir + V);
   float ndh = max(dot(N, H), 0.0);
-  float spec = pow(ndh, uSpecPower) * uSpecStrength * smoothstep(0.0, 0.25, ndl);
+  float spec = pow(ndh, uSpecPower) * uSpecStrength * smoothstep(0.0, 0.22, ndl);
 
-  // Subtle depth-based ambient occlusion & rim bounce
-  float ao = mix(0.76, 1.04, smoothstep(0.05, 0.85, depth));
-  float keyStrength = (1.42 + uGrazing * 0.45) * atten;
+  // Gentle depth micro-occlusion (never crushes dark wall/background details)
+  float ao = mix(0.88, 1.03, smoothstep(0.05, 0.85, depth));
+  float keyStrength = (1.16 + uGrazing * 0.24) * atten;
 
-  vec3 warmKey = vec3(1.0, 0.955, 0.87);
-  vec3 coolShadow = vec3(0.56, 0.67, 0.88);
-  vec3 fillTint = vec3(0.95, 0.92, 0.86);
+  vec3 warmKey = vec3(1.0, 0.968, 0.91);
+  vec3 coolShadow = vec3(0.74, 0.81, 0.93);
+  vec3 fillTint = vec3(0.96, 0.94, 0.90);
 
   vec3 directLight = warmKey * (diffuse * keyStrength * beam) * shadow;
-  vec3 bounceLight = fillTint * (0.28 * outerGlow * mix(0.35, 1.0, shadow) * mix(0.5, 1.0, wrapDiff));
+  vec3 bounceLight = fillTint * (0.34 * outerGlow * mix(0.55, 1.0, shadow) * mix(0.65, 1.0, wrapDiff));
   vec3 ambientLight = coolShadow * (uAmbient * ao);
 
-  // Specular tinted gently toward warm headlamp + albedo sheen
-  vec3 specCol = mix(warmKey, albedo * 1.35, 0.35) * spec * beam * shadow * (1.2 + uGrazing * 0.45);
+  // Soft warm-albedo specular sheen
+  vec3 specCol = mix(warmKey, albedo * 1.25, 0.40) * spec * beam * shadow * (1.0 + uGrazing * 0.30);
 
   return albedo * (ambientLight + directLight + bounceLight) + specCol;
 }
@@ -1048,6 +1077,7 @@ const U = {
   uAspect: gl.getUniformLocation(prog, 'uAspect'),
   uHeightScale: gl.getUniformLocation(prog, 'uHeightScale'),
   uPenumbra: gl.getUniformLocation(prog, 'uPenumbra'),
+  uShadowStrength: gl.getUniformLocation(prog, 'uShadowStrength'),
   uSpotRadius: gl.getUniformLocation(prog, 'uSpotRadius'),
   uAmbient: gl.getUniformLocation(prog, 'uAmbient'),
   uSpecPower: gl.getUniformLocation(prog, 'uSpecPower'),
@@ -1140,6 +1170,9 @@ function resizeCanvasFrame() {
   gl.viewport(0, 0, canvas.width, canvas.height);
 }
 window.addEventListener('resize', resizeCanvasFrame);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => resizeCanvasFrame()).observe(stageEl);
+}
 
 // --- Build Artwork Pills ---
 const artButtons = [];
@@ -1170,6 +1203,7 @@ async function selectArtwork(idx, announce = true) {
   state.heightScale = art.heightScale;
   state.lightZ = art.lightZ;
   state.penumbra = art.penumbra;
+  state.shadowStrength = art.shadowStrength;
   state.spotRadius = art.spotRadius;
   state.ambient = art.ambient;
   state.specPower = art.specPower;
@@ -1263,8 +1297,10 @@ function syncSlidersFromState() {
   heightScaleVal.textContent = state.heightScale.toFixed(2);
   lightZEl.value = state.lightZ.toFixed(2);
   lightZVal.textContent = state.lightZ.toFixed(2);
-  penumbraEl.value = state.penumbra.toFixed(3);
-  penumbraVal.textContent = state.penumbra.toFixed(3);
+  penumbraEl.value = state.penumbra.toFixed(2);
+  penumbraVal.textContent = state.penumbra.toFixed(2);
+  shadowStrengthEl.value = state.shadowStrength.toFixed(2);
+  shadowStrengthVal.textContent = state.shadowStrength.toFixed(2);
   spotRadiusEl.value = state.spotRadius.toFixed(2);
   spotRadiusVal.textContent = state.spotRadius.toFixed(2);
   ambientEl.value = state.ambient.toFixed(2);
@@ -1297,7 +1333,11 @@ lightZEl.addEventListener('input', () => {
 });
 penumbraEl.addEventListener('input', () => {
   state.penumbra = parseFloat(penumbraEl.value);
-  penumbraVal.textContent = state.penumbra.toFixed(3);
+  penumbraVal.textContent = state.penumbra.toFixed(2);
+});
+shadowStrengthEl.addEventListener('input', () => {
+  state.shadowStrength = parseFloat(shadowStrengthEl.value);
+  shadowStrengthVal.textContent = state.shadowStrength.toFixed(2);
 });
 spotRadiusEl.addEventListener('input', () => {
   state.spotRadius = parseFloat(spotRadiusEl.value);
@@ -1316,30 +1356,33 @@ function toggleSettings(force) {
 }
 settingsBtn.addEventListener('click', () => toggleSettings());
 
-bindFullscreenButton(fsBtn, document.documentElement);
+bindFullscreenButton(fsBtn, fsIcon, () => {
+  bumpFsActivity();
+  resizeCanvasFrame();
+  setTimeout(resizeCanvasFrame, 80);
+  setTimeout(resizeCanvasFrame, 300);
+});
 
 // --- Fullscreen Auto-Fading Chrome ---
 let fsIdleTimer = null;
 function bumpFsActivity() {
+  const wasIdle = document.body.classList.contains('fs-idle');
   document.body.classList.remove('fs-idle');
+  if (wasIdle) {
+    resizeCanvasFrame();
+    setTimeout(resizeCanvasFrame, 280);
+  }
   clearTimeout(fsIdleTimer);
   if (isFullscreenActive() && !drawer.classList.contains('open')) {
     fsIdleTimer = setTimeout(() => {
       if (isFullscreenActive() && !drawer.classList.contains('open')) {
         document.body.classList.add('fs-idle');
         resizeCanvasFrame();
+        setTimeout(resizeCanvasFrame, 280);
       }
     }, 2400);
   }
 }
-document.addEventListener('fullscreenchange', () => {
-  bumpFsActivity();
-  setTimeout(resizeCanvasFrame, 60);
-});
-document.addEventListener('webkitfullscreenchange', () => {
-  bumpFsActivity();
-  setTimeout(resizeCanvasFrame, 60);
-});
 window.addEventListener('pointermove', bumpFsActivity, { passive: true });
 window.addEventListener('keydown', bumpFsActivity, { passive: true });
 
@@ -1390,23 +1433,33 @@ frameEl.addEventListener('contextmenu', (e) => {
 });
 
 // --- AirPods 3-DOF Headlamp Client ---
+let prevAirPodsLive = false;
 const airpods = new AirPodsClient({
-  onStatus: (connected) => {
+  onStatusChange: (client) => {
+    const connected = Boolean(client.airpodsLive);
     state.airpodsConnected = connected;
     updateConnectionBadge();
-    if (connected) showToast('AirPods Pro Connected — Move head to aim headlamp');
+    if (connected && !prevAirPodsLive) {
+      showToast('AirPods Pro Connected — Move head to aim headlamp');
+    }
+    prevAirPodsLive = connected;
   },
-  onMotion: (m) => {
+  onMotion: (client) => {
+    if (!state.airpodsConnected && client.airpodsLive) {
+      state.airpodsConnected = true;
+      prevAirPodsLive = true;
+      updateConnectionBadge();
+    }
     const deg = 180 / Math.PI;
-    telYaw.textContent = `${(m.relYaw * deg).toFixed(1)}°`;
-    telPitch.textContent = `${(m.relPitch * deg).toFixed(1)}°`;
+    telYaw.textContent = `${(client.relYaw * deg).toFixed(1)}°`;
+    telPitch.textContent = `${(client.relPitch * deg).toFixed(1)}°`;
 
     if (state.inputMode === 'mouse' || state.inputMode === 'sweep') return;
 
     // 14 ms gyro lead for zero-lag headlamp feel
     const leadS = 0.014;
-    const yawLead = m.relYaw + (m.gz || 0) * leadS;
-    const pitchLead = m.relPitch + (m.gx || 0) * leadS;
+    const yawLead = client.relYaw + (client.rotRate?.z || 0) * leadS;
+    const pitchLead = client.relPitch + (client.rotRate?.x || 0) * leadS;
 
     // CoreMotion: +Z yaw is left, +X pitch is up
     // Turning head RIGHT (relYaw < 0) moves headlamp RIGHT (+X)
@@ -1418,16 +1471,11 @@ const airpods = new AirPodsClient({
     state.targetLx = Math.max(-0.62, Math.min(0.62, lx));
     state.targetLy = Math.max(-0.62, Math.min(0.62, ly));
   },
-  onGesture: (g) => {
-    if (g.type === 'shake') {
-      selectArtwork(state.artIndex + 1);
-    } else if (g.type === 'nod') {
-      setMode(state.mode + 1);
-    } else if (g.type === 'tap') {
-      setGrazing(!state.grazing);
-    }
-  },
+  onShake: () => selectArtwork(state.artIndex + 1),
+  onNod: () => setMode(state.mode + 1),
+  onTap: () => setGrazing(!state.grazing),
 });
+airpods.connect();
 
 function updateConnectionBadge() {
   if (state.inputMode === 'sweep') {
@@ -1497,7 +1545,7 @@ function frame(now) {
   state.smoothLx += errX * alpha;
   state.smoothLy += errY * alpha;
 
-  const targetLz = state.grazing ? Math.max(0.24, state.lightZ * 0.62) : state.lightZ;
+  const targetLz = state.grazing ? Math.max(0.32, state.lightZ * 0.68) : state.lightZ;
   state.smoothLz += (targetLz - state.smoothLz) * (1.0 - Math.exp(-10.0 * dt));
 
   telLamp.textContent = `${state.smoothLx.toFixed(2)}, ${state.smoothLy.toFixed(2)}`;
@@ -1529,6 +1577,7 @@ function frame(now) {
   gl.uniform1f(U.uAspect, aspect);
   gl.uniform1f(U.uHeightScale, state.heightScale);
   gl.uniform1f(U.uPenumbra, state.penumbra);
+  gl.uniform1f(U.uShadowStrength, state.shadowStrength);
   gl.uniform1f(U.uSpotRadius, state.spotRadius);
   gl.uniform1f(U.uAmbient, state.ambient);
   gl.uniform1f(U.uSpecPower, state.specPower);
