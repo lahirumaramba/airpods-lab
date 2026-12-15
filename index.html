@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Spatial Motion Experiments | AirPods Lab</title>
+  <meta name="description" content="Turn your Apple AirPods Pro into a 100 Hz 3D motion controller for off-axis 3D portals, flat-2D Nano Banana 3 raymarched headlamp shadows, and refractive glass head visualizers." />
+  <title>AirPods Lab · Spatial Motion Experiments</title>
   <style>
     :root {
       --bg: #05070c;
@@ -98,9 +99,13 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 18px;
       margin-bottom: 36px;
+    }
+
+    @media (max-width: 680px) {
+      .grid { grid-template-columns: 1fr; }
     }
 
     .card {
@@ -281,7 +286,7 @@
             <span class="chip">Split Curtain X-Ray</span>
           </div>
         </div>
-        <div class="cta">Launch NB3 Headlamp Shadows</div>
+        <div class="cta">Launch NB3 Headlamp Shadows →</div>
       </a>
 
       <a class="card" href="./apps/3d-targets/">
@@ -302,33 +307,13 @@
             <span class="chip">3D Audio</span>
           </div>
         </div>
-        <div class="cta">Launch 3D Target Range</div>
-      </a>
-
-      <a class="card" href="./apps/glass-head/">
-        <div>
-          <div class="card-top">
-            <div class="icon-box" aria-hidden="true">🧊</div>
-            <span class="tag">WebGL2</span>
-          </div>
-          <h2>Glass Head Visualizer</h2>
-          <p>
-            An abstract glowing translucent WebGL2 glass sculpture that mirrors your live 3D head orientation and erupts with light waves &amp; 3D shockwave halos on nods, shakes, and cheek taps.
-          </p>
-          <div class="chips">
-            <span class="chip">WebGL2 Glass</span>
-            <span class="chip">1:1 Quaternion</span>
-            <span class="chip">Active Bud Glow</span>
-            <span class="chip">Gesture Bursts</span>
-          </div>
-        </div>
-        <div class="cta">Launch Glass Head</div>
+        <div class="cta">Launch 3D Target Range →</div>
       </a>
 
       <a class="card" href="./apps/glass-head-three/">
         <div>
           <div class="card-top">
-            <div class="icon-box">💎</div>
+            <div class="icon-box" aria-hidden="true">💎</div>
             <span class="tag">Three.js</span>
           </div>
           <h2>Glass Head (Three.js)</h2>
@@ -344,12 +329,32 @@
         </div>
         <div class="cta">Launch Three.js Glass Head →</div>
       </a>
+
+      <a class="card" href="./apps/glass-head/">
+        <div>
+          <div class="card-top">
+            <div class="icon-box" aria-hidden="true">🧊</div>
+            <span class="tag">WebGL2</span>
+          </div>
+          <h2>Glass Head Visualizer</h2>
+          <p>
+            Lightweight custom WebGL2 translucent glass sculpture that mirrors your live 3D head orientation and erupts with light waves &amp; 3D shockwave halos on nods, shakes, and cheek taps.
+          </p>
+          <div class="chips">
+            <span class="chip">WebGL2 Glass</span>
+            <span class="chip">1:1 Quaternion</span>
+            <span class="chip">Active Bud Glow</span>
+            <span class="chip">Gesture Bursts</span>
+          </div>
+        </div>
+        <div class="cta">Launch WebGL2 Glass Head →</div>
+      </a>
     </section>
 
     <section class="setup-box" aria-label="macOS bridge setup instructions">
       <h3>🎧 Connect Your Live AirPods Pro (macOS 14+)</h3>
       <p>
-        Browsers cannot read Apple's CoreMotion headphone API directly, so Mac users run a tiny open-source Swift menu-bar bridge (~100 lines, zero dependencies, zero risk to your AirPods). Once running, every demo above auto-connects over <code>ws://127.0.0.1:8765</code>.
+        Browsers cannot read Apple's CoreMotion headphone API directly, so Mac users run a lightweight open-source Swift menu-bar bridge (single file, zero external dependencies, zero risk to your AirPods). Once running, every demo above auto-connects over <code>ws://127.0.0.1:8765</code>.
       </p>
       <pre>git clone https://github.com/lahirumaramba/airpods-lab.git
 cd airpods-lab

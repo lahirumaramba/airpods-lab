@@ -2,6 +2,12 @@
 bridge/*.app/
 bridge/build/
 
+# Optional local Node / API env for NB3 asset generation script
+node_modules/
+package-lock.json
+.env
+.env.*
+
 # OS, Python & editor files
 .DS_Store
 __pycache__/
