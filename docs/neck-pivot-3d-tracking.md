@@ -74,6 +74,5 @@ Because the frustum stays locked to `z = 0`:
 | **Tilt (Roll+Pitch)** | AirPods IMU only | Neck-pivot arc (`sin(roll)`, `sin(pitch)`) | Pure-AirPods use while keeping eyes locked on screen |
 | **Natural / Turn** | AirPods IMU only | Blends or uses `sin(yaw)` for horizontal sweep | Wide effortless looking around |
 | **Camera Mount** | AirPods IMU only | Spherical orbit on radius `R = baseEz` | Taping one AirPod to a phone/camera for POV filming |
-| **6-DOF Hybrid** | Webcam + AirPods | True metric `(X, Y, Z)` from MediaPipe iris span + AirPods gyro lead & gestures | Level sideways sliding without tilting your head |
 
-> **Limitations of pure AirPods mode:** Sliding your head perfectly level sideways without tilting or turning produces almost no orientation change, so pure-AirPods tracking relies on leaning/tilting on an arc. Opt-in **6-DOF Hybrid** mode removes that limitation whenever a camera is acceptable.
+> **Tradeoff of rotation-only tracking:** Sliding your head perfectly level sideways without tilting or turning produces almost no orientation change, so pure-AirPods tracking relies on leaning/tilting on an arc (or turning in `Turn` / `Camera Mount` modes).

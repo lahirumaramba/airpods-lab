@@ -393,7 +393,6 @@
           <option value="airpods-natural">AirPods: Tilt + Turn Blend</option>
           <option value="airpods-turn">AirPods: Orbit / Turn (Yaw + Pitch)</option>
           <option value="airpods-camera">AirPods: Taped to Camera (POV)</option>
-          <option value="hybrid-6dof">6-DOF Hybrid (Webcam Eye + AirPods)</option>
           <option value="mouse">Mouse / Trackpad</option>
           <option value="orbit">Auto Orbit Showcase</option>
         </select>
@@ -424,15 +423,6 @@
         <select id="themeSelect" class="btn" style="width:100%; justify-content:flex-start;">
           <option value="johnny">Classic Johnny Lee (Cast Shadows)</option>
           <option value="neon">Neon Dark Chamber</option>
-        </select>
-      </div>
-
-      <div class="setting-row">
-        <label for="eyeAnchorSelect">6-DOF Tracked Eye (Webcam Mode)</label>
-        <select id="eyeAnchorSelect" class="btn" style="width:100%; justify-content:flex-start;">
-          <option value="cyclopean">Center (Both Eyes Open)</option>
-          <option value="right">Right Eye (Left Eye Closed)</option>
-          <option value="left">Left Eye (Right Eye Closed)</option>
         </select>
       </div>
 
@@ -518,7 +508,7 @@
     </aside>
 
     <aside class="hints" aria-label="3D viewing tips and shortcuts">
-      <div><strong style="color:#fff;">Full-Screen 3D Tip:</strong> Press <kbd>F</kbd> in a dim room (close one eye or try <b>6-DOF Hybrid</b>) so protruding targets break right over the virtual portal frame.</div>
+      <div><strong style="color:#fff;">Full-Screen 3D Tip:</strong> Press <kbd>F</kbd> in a dim room (close one eye or film with a phone camera) so protruding targets break right over the virtual portal frame.</div>
       <div style="margin-top:4px;"><kbd>Space</kbd> recenter · <kbd>X</kbd> fresh wave · <kbd>F</kbd> fullscreen · <kbd>H</kbd> film</div>
     </aside>
   </div>
@@ -529,7 +519,6 @@
     import * as THREE from 'three';
     import {
       AirPodsClient,
-      WebcamEyeTracker,
       applyOffAxisCamera,
       bindFullscreenButton,
       computeScreenMetrics,
@@ -552,7 +541,6 @@
       leftVal: document.getElementById('leftVal'),
       modeSelect: document.getElementById('modeSelect'),
       displaySelect: document.getElementById('displaySelect'),
-      eyeAnchorSelect: document.getElementById('eyeAnchorSelect'),
       themeSelect: document.getElementById('themeSelect'),
       recenterBtn: document.getElementById('recenterBtn'),
       settingsBtn: document.getElementById('settingsBtn'),
@@ -1320,14 +1308,9 @@
     }
 
     // ============================================================
-    // 8. AirPods 100 Hz Client + Opt-In 6-DOF Webcam Eye Tracker
+    // 8. AirPods 100 Hz Client
     // ============================================================
     const scopeHistory = Array.from({ length: 110 }, () => ({ p: 0, r: 0, y: 0, g: 0 }));
-
-    const eyeTracker = new WebcamEyeTracker({
-      eyeAnchor: 'cyclopean',
-      onStatusChange: () => updateStatusBanner(),
-    });
 
     const airpods = new AirPodsClient({
       nodThreshold: 2.0,
@@ -1336,7 +1319,6 @@
       enableTap: true,
       onStatusChange: () => updateStatusBanner(),
       onRecenter: () => {
-        eyeTracker.recenter();
         mouse.zoom = 0;
         showToast('Recentered Origin');
       },
@@ -1349,14 +1331,6 @@
       },
     });
     airpods.connect();
-
-    function syncWebcamLifecycle() {
-      if (config.mode === 'hybrid-6dof') {
-        eyeTracker.start();
-      } else if (eyeTracker.state !== 'idle') {
-        eyeTracker.stop();
-      }
-    }
 
     // ============================================================
     // 9. Fullscreen HUD Auto-Fade & Input Controls
@@ -1443,25 +1417,6 @@
 
     function updateStatusBanner() {
       const m = activeTrackingMode();
-      if (m === 'hybrid-6dof') {
-        ui.scopeTitle.textContent = '6-DOF Eye XYZ + AirPods';
-        if (eyeTracker.state === 'loading') {
-          ui.statusDot.className = 'dot wait';
-          ui.statusText.textContent = 'Starting 6-DOF Eye Tracker…';
-        } else if (eyeTracker.state === 'error') {
-          ui.statusDot.className = 'dot wait';
-          ui.statusText.textContent = `Camera Blocked · ${eyeTracker.errorMsg}`;
-        } else if (eyeTracker.isActive()) {
-          ui.statusDot.className = 'dot live';
-          const imuSuffix = airpods.isStreaming() ? ' + AirPods 100 Hz' : ' (Metric Eye XYZ)';
-          ui.statusText.textContent = `6-DOF Eye Locked${imuSuffix}`;
-        } else {
-          ui.statusDot.className = 'dot wait';
-          ui.statusText.textContent = '6-DOF Camera Live · Center Face in View';
-        }
-        return;
-      }
-
       ui.scopeTitle.textContent = 'Off-Axis Eye & IMU';
       if (airpods.isStreaming() && m.startsWith('airpods-')) {
         ui.statusDot.className = 'dot live';
@@ -1571,16 +1526,7 @@
       const livePitch = airpods.relPitch + airpods.rotRate.x * leadSec;
       const liveYaw = airpods.relYaw + airpods.rotRate.z * leadSec;
 
-      if (mode === 'hybrid-6dof' && eyeTracker.isActive(now)) {
-        // True 1:1 physical metric eye coordinates in cm converted to screen half-height world units
-        const cm = eyeTracker.getCalibratedCm();
-        const unitCm = screenMetrics.cmPerUnit;
-        const gyroLeadX = airpods.isStreaming(now) ? (airpods.rotRate.y + airpods.rotRate.z * 0.45) * 0.026 : 0;
-        const gyroLeadY = airpods.isStreaming(now) ? -airpods.rotRate.x * 0.024 : 0;
-        tx = signX * (cm.x / unitCm + gyroLeadX);
-        ty = signY * (cm.y / unitCm + gyroLeadY);
-        tz = (cm.z * config.distanceScale) / unitCm;
-      } else if (mode === 'airpods-tilt') {
+      if (mode === 'airpods-tilt') {
         // Pure direct Roll + Pitch scaled by ezScale: zero cervical yaw cancellation, instant parallax
         const rollSin = Math.sin(liveRoll);
         const pitchSin = Math.sin(livePitch);
@@ -1782,18 +1728,12 @@
 
     ui.modeSelect.addEventListener('change', (e) => {
       config.mode = e.target.value;
-      syncWebcamLifecycle();
       updateStatusBanner();
     });
 
     ui.displaySelect.addEventListener('change', (e) => {
       config.displayPreset = e.target.value;
       refreshScreenCalibration();
-    });
-
-    ui.eyeAnchorSelect.addEventListener('change', (e) => {
-      eyeTracker.eyeAnchor = e.target.value;
-      eyeTracker.recenter();
     });
 
     ui.themeSelect.addEventListener('change', (e) => {
