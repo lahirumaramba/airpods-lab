@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NB3 Headlamp Shadows — Flat 2D Raymarched Depth &amp; Normals · AirPods Lab</title>
+<title>NB3 Headlamp Shadows · AirPods Lab</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -930,7 +930,7 @@ float raymarchShadow(vec3 P, vec3 L, float nz) {
     }
   }
 
-  // Smooth S-curve feathering + soft shadow floor (Genevieve-style diffused studio spotlight)
+  // Smooth S-curve feathering + soft shadow floor (diffused studio spotlight)
   float softVis = vis * vis * (3.0 - 2.0 * vis);
   float strength = clamp(uShadowStrength + uGrazing * 0.12, 0.0, 0.92);
   return mix(1.0 - strength, 1.0, softVis);
@@ -1440,7 +1440,7 @@ const airpods = new AirPodsClient({
     state.airpodsConnected = connected;
     updateConnectionBadge();
     if (connected && !prevAirPodsLive) {
-      showToast('AirPods Pro Connected — Move head to aim headlamp');
+      showToast('AirPods connected · Move head to aim headlamp');
     }
     prevAirPodsLive = connected;
   },

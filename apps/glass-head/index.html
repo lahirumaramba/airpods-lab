@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>AirPods Lab — Glass Head Visualizer</title>
+  <title>Glass Head Visualizer (WebGL2) · AirPods Lab</title>
   <style>
     :root {
       --bg: #04060c;
@@ -441,17 +441,18 @@
 
   <button class="btn" id="exitFilmBtn">Show HUD (H)</button>
 
-  <script>
-    (() => {
-      // ============================================================
-      // 1. WebGL2 Setup
-      // ============================================================
-      const canvas = document.getElementById('glCanvas');
-      const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: false });
-      if (!gl) {
-        document.body.innerHTML = '<div style="padding:40px;color:#fff;">WebGL2 is required for the Glass Head visualizer.</div>';
-        return;
-      }
+  <script type="module">
+    import { AirPodsClient, bindFullscreenButton } from '../../shared/airpods.js';
+
+    // ============================================================
+    // 1. WebGL2 Setup
+    // ============================================================
+    const canvas = document.getElementById('glCanvas');
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: false });
+    if (!gl) {
+      document.body.innerHTML = '<div style="padding:40px;color:#fff;">WebGL2 is required for the Glass Head visualizer.</div>';
+      throw new Error('WebGL2 unsupported');
+    }
 
       const ui = {
         statusDot: document.getElementById('statusDot'),
@@ -499,9 +500,6 @@
         invertYaw: false,
         invertRoll: false,
         smoothing: 0.28,
-        nodThreshold: 2.0,
-        shakeThreshold: 2.5,
-        tapThreshold: 0.70,
       };
 
       const PALETTES = {
@@ -538,7 +536,7 @@
       resize();
 
       // ============================================================
-      // 2. Minimal 3D Matrix & Quaternion Math
+      // 2. Minimal 3D Matrix Math
       // ============================================================
       function mat4Perspective(fovRad, aspect, near, far) {
         const f = 1.0 / Math.tan(fovRad / 2);
@@ -611,29 +609,6 @@
           0, 0, 1, 0,
           0, 0, 0, 1,
         ]);
-      }
-
-      function quatInverse(q) { return { x: -q.x, y: -q.y, z: -q.z, w: q.w }; }
-      function quatMultiply(a, b) {
-        return {
-          w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-          x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-          y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-          z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-        };
-      }
-      function quatToEuler(q) {
-        const sinp = 2 * (q.w * q.x + q.y * q.z);
-        const cosp = 1 - 2 * (q.x * q.x + q.y * q.y);
-        const pitch = Math.atan2(sinp, cosp);
-
-        const sinr = 2 * (q.w * q.y - q.z * q.x);
-        const roll = Math.abs(sinr) >= 1 ? Math.sign(sinr) * (Math.PI / 2) : Math.asin(sinr);
-
-        const siny = 2 * (q.w * q.z + q.x * q.y);
-        const cosy = 1 - 2 * (q.y * q.y + q.z * q.z);
-        const yaw = Math.atan2(siny, cosy);
-        return { pitch, roll, yaw };
       }
 
       // ============================================================
@@ -1049,16 +1024,9 @@
       const unitRing = buildRingLine(1.0, 96);
 
       // ============================================================
-      // 5. AirPods Bridge Connection + Gesture Engine + Mouse Fallback
+      // 5. Shared AirPods Client + Gestures + Drag Fallback
       // ============================================================
       const state = {
-        wsConnected: false,
-        airpodsLive: false,
-        lastPacketMs: 0,
-        hz: 0,
-        bud: 'SIM',
-        refQuat: null,
-        latestQuat: null,
         targetPitch: 0,
         targetYaw: 0,
         targetRoll: 0,
@@ -1072,11 +1040,6 @@
         nodCount: 0,
         shakeCount: 0,
         tapCount: 0,
-        lastNodMs: 0,
-        lastShakeMs: 0,
-        lastTapMs: 0,
-        shakeSign: 0,
-        shakePeakMs: 0,
         rings: [], // Expanding 3D shockwave halos
       };
 
@@ -1123,134 +1086,33 @@
         state.rings.push({ radius: 0.85, maxRadius: 2.6, life: 1.0, color: [1.0, 0.80, 0.25], rotX: Math.PI / 2, rotZ: 0 });
       }
 
-      function recenter() {
-        if (state.latestQuat) {
-          state.refQuat = { ...state.latestQuat };
-        }
-        drag.pitch = 0;
-        drag.yaw = 0;
-        drag.roll = 0;
-        showBanner('RECENTERED ORIGIN', '');
-      }
-
-      function handlePacket(pkt) {
-        if (pkt.type === 'recenter') {
-          recenter();
-          return;
-        }
-        if (pkt.type === 'status') {
-          state.airpodsLive = !!pkt.airpodsConnected;
-          updateStatus();
-          return;
-        }
-        if (pkt.type !== 'motion') return;
-
-        const now = performance.now();
-        state.airpodsLive = true;
-        state.lastPacketMs = now;
-        state.hz = pkt.hz || 0;
-        state.bud = pkt.sensorLocation === 'left' ? 'LEFT' : pkt.sensorLocation === 'right' ? 'RIGHT' : 'PRO';
-        state.latestQuat = pkt.quaternion;
-
-        if (!state.refQuat) {
-          state.refQuat = { ...pkt.quaternion };
-        }
-
-        const relQ = quatMultiply(quatInverse(state.refQuat), pkt.quaternion);
-        const e = quatToEuler(relQ);
-
-        const mirrorSign = config.mirror ? -1 : 1;
-        state.targetPitch = e.pitch * (config.invertPitch ? -1 : 1);
-        state.targetYaw = e.yaw * mirrorSign * (config.invertYaw ? -1 : 1);
-        state.targetRoll = e.roll * mirrorSign * (config.invertRoll ? -1 : 1);
-
-        // Gesture detection from raw angular velocity & linear acceleration
-        const rr = pkt.rotationRate || { x: 0, y: 0, z: 0 };
-        const ua = pkt.userAcceleration || { x: 0, y: 0, z: 0 };
-        const absP = Math.abs(rr.x);
-        const absR = Math.abs(rr.y);
-        const yawRate = rr.z;
-        const absY = Math.abs(yawRate);
-        const rotMag = Math.hypot(rr.x, rr.y, rr.z);
-        const accMag = Math.hypot(ua.x, ua.y, ua.z);
-
-        // 1. Shake
-        if (absY > config.shakeThreshold && absY > absP * 1.15) {
-          const sign = Math.sign(yawRate);
-          if (state.shakeSign !== 0 && sign !== state.shakeSign && (now - state.shakePeakMs) < 420) {
-            if (now - state.lastShakeMs > 900) {
-              state.lastShakeMs = now;
-              state.shakeSign = 0;
-              triggerShake();
-            }
-          } else {
-            state.shakeSign = sign;
-            state.shakePeakMs = now;
-          }
-        }
-
-        // 2. Nod
-        if (absP > config.nodThreshold && absY < config.shakeThreshold * 0.85 && absR < 2.2) {
-          if (now - state.lastNodMs > 440 && now - state.lastShakeMs > 550) {
-            state.lastNodMs = now;
-            triggerNod();
-          }
-        }
-
-        // 3. Cheek Tap
-        if (accMag > config.tapThreshold && rotMag < 1.9) {
-          if (now - state.lastTapMs > 1000) {
-            state.lastTapMs = now;
-            triggerTap();
-          }
-        }
-      }
-
-      let ws = null;
-      let reconnectTimer = null;
-      function scheduleReconnect(delayMs) {
-        if (reconnectTimer) clearTimeout(reconnectTimer);
-        reconnectTimer = setTimeout(() => {
-          reconnectTimer = null;
-          connectBridge();
-        }, delayMs);
-      }
-      function connectBridge() {
-        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-        try {
-          const sock = new WebSocket('ws://127.0.0.1:8765');
-          ws = sock;
-          sock.onopen = () => {
-            if (sock !== ws) return;
-            state.wsConnected = true;
-            updateStatus();
-            try { sock.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
-          };
-          sock.onmessage = (ev) => {
-            if (sock !== ws) return;
-            try { handlePacket(JSON.parse(ev.data)); } catch (_) {}
-          };
-          sock.onclose = () => {
-            if (sock !== ws) return;
-            ws = null;
-            state.wsConnected = false;
-            state.airpodsLive = false;
-            updateStatus();
-            scheduleReconnect(1000);
-          };
-          sock.onerror = () => {
-            if (sock !== ws) return;
-            try { sock.close(); } catch (_) {}
-          };
-        } catch (_) {
-          scheduleReconnect(1500);
-        }
-      }
-      connectBridge();
-
       // Mouse / Touch drag fallback when AirPods aren't connected
       const drag = { down: false, lx: 0, ly: 0, pitch: 0, yaw: 0, roll: 0, touched: false };
+
+      const airpods = new AirPodsClient({
+        nodThreshold: 2.0,
+        shakeThreshold: 2.5,
+        tapThreshold: 0.70,
+        enableTap: true,
+        onStatusChange: () => updateStatus(),
+        onRecenter: () => {
+          drag.pitch = 0;
+          drag.yaw = 0;
+          drag.roll = 0;
+          showBanner('RECENTERED ORIGIN', '');
+        },
+        onNod: triggerNod,
+        onShake: triggerShake,
+        onTap: triggerTap,
+        onMotion: (ap) => {
+          const mirrorSign = config.mirror ? -1 : 1;
+          state.targetPitch = ap.relPitch * (config.invertPitch ? -1 : 1);
+          state.targetYaw = ap.relYaw * mirrorSign * (config.invertYaw ? -1 : 1);
+          state.targetRoll = ap.relRoll * mirrorSign * (config.invertRoll ? -1 : 1);
+        },
+      });
+      airpods.connect();
+
       canvas.addEventListener('pointerdown', (e) => {
         drag.down = true;
         drag.touched = true;
@@ -1268,19 +1130,23 @@
       });
       window.addEventListener('pointerup', () => { drag.down = false; });
 
+      function activeBudCode() {
+        if (!airpods.isStreaming()) return 'SIM';
+        return airpods.sensorLocation === 'left' ? 'LEFT' : airpods.sensorLocation === 'right' ? 'RIGHT' : 'PRO';
+      }
+
       function updateStatus() {
-        const live = state.airpodsLive && (performance.now() - state.lastPacketMs) < 2500;
-        if (live) {
+        if (airpods.isStreaming()) {
           ui.statusDot.className = 'dot live';
-          ui.statusText.textContent = `AirPods Pro Live · Mirroring Head Motion`;
-          ui.budLabel.textContent = state.bud;
-        } else if (state.wsConnected) {
+          ui.statusText.textContent = 'AirPods Live · WebGL2 Glass';
+          ui.budLabel.textContent = activeBudCode();
+        } else if (airpods.wsConnected) {
           ui.statusDot.className = 'dot wait';
-          ui.statusText.textContent = 'Mac Bridge Connected — Put in AirPods Pro';
+          ui.statusText.textContent = 'Bridge Connected · Put in AirPods';
           ui.budLabel.textContent = 'WAIT';
         } else {
           ui.statusDot.className = 'dot demo';
-          ui.statusText.textContent = 'Interactive Preview (Drag or click gestures · Bridge offline)';
+          ui.statusText.textContent = 'Drag to Rotate · Bridge Offline';
           ui.budLabel.textContent = 'SIM';
         }
       }
@@ -1357,15 +1223,15 @@
         fpsFrames++;
         if (now - fpsLast >= 600) {
           const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
-          const live = state.airpodsLive && (now - state.lastPacketMs) < 2500;
-          ui.hzPill.textContent = live && state.hz > 1 ? `${Math.round(state.hz)} Hz IMU · ${fps} FPS` : `${fps} FPS`;
+          ui.hzPill.textContent = airpods.isStreaming(now) && airpods.hz > 1
+            ? `${Math.round(airpods.hz)} Hz · ${fps} FPS`
+            : `${fps} FPS`;
           fpsFrames = 0;
           fpsLast = now;
           updateStatus();
         }
 
-        const live = state.airpodsLive && (now - state.lastPacketMs) < 2500;
-        if (!live) {
+        if (!airpods.isStreaming(now)) {
           if (!drag.touched) {
             // Gentle breathing demo sway until user drags or connects AirPods
             state.targetYaw = Math.sin(t * 0.75) * 0.48;
@@ -1450,10 +1316,11 @@
         drawGlassObject(visorMesh, headModel, viewProj, pal, t, 0.36 + state.nodPulse * 0.45, false);
 
         // 5. Left & Right Floating Glass AirPods Pro (active bud glows brighter!)
+        const budCode = activeBudCode();
         const drawAirPod = (side) => {
           // side: -1 = viewer's left, +1 = viewer's right
           const isLeftBud = config.mirror ? (side < 0) : (side > 0);
-          const active = (state.bud === 'LEFT' && isLeftBud) || (state.bud === 'RIGHT' && !isLeftBud) || state.bud === 'PRO';
+          const active = (budCode === 'LEFT' && isLeftBud) || (budCode === 'RIGHT' && !isLeftBud) || budCode === 'PRO';
           const boost = active ? (0.55 + 0.25 * Math.sin(t * 5.0) + state.tapPulse * 0.5) : 0.18;
 
           const budPos = mat4Mul(headModel, mat4Translate(side * 0.86, 0.02, -0.04));
@@ -1480,8 +1347,10 @@
       // ============================================================
       // 7. UI Wiring & Keyboard Shortcuts
       // ============================================================
+      const toggleFullscreen = bindFullscreenButton(ui.fsBtn, ui.fsIcon, resize);
+
       ui.paletteSelect.addEventListener('change', (e) => { config.palette = e.target.value; });
-      ui.recenterBtn.addEventListener('click', recenter);
+      ui.recenterBtn.addEventListener('click', () => airpods.recenter());
       ui.wireBtn.addEventListener('click', () => {
         config.showContours = !config.showContours;
         ui.wireBtn.textContent = config.showContours ? 'Contours: ON' : 'Contours: OFF';
@@ -1490,31 +1359,9 @@
         ui.tunePanel.classList.toggle('open');
         ui.tuneBtn.classList.toggle('active');
       });
-      const FS_EXPAND_SVG = '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>';
-      const FS_EXIT_SVG = '<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>';
-      function toggleFullscreen() {
-        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-        if (!fsEl) {
-          const el = document.documentElement;
-          if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-        } else {
-          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
-          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        }
-      }
-      function syncFsIcon() {
-        const active = !!(document.fullscreenElement || document.webkitFullscreenElement);
-        ui.fsIcon.innerHTML = active ? FS_EXIT_SVG : FS_EXPAND_SVG;
-        ui.fsBtn.classList.toggle('active', active);
-        resize();
-      }
-      document.addEventListener('fullscreenchange', syncFsIcon);
-      document.addEventListener('webkitfullscreenchange', syncFsIcon);
 
       ui.filmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
       ui.exitFilmBtn.addEventListener('click', () => document.body.classList.toggle('clean-film'));
-      ui.fsBtn.addEventListener('click', toggleFullscreen);
 
       ui.cardNod.addEventListener('click', triggerNod);
       ui.cardShake.addEventListener('click', triggerShake);
@@ -1530,25 +1377,27 @@
         ui.smoothVal.textContent = config.smoothing.toFixed(2);
       });
       ui.nodSlider.addEventListener('input', (e) => {
-        config.nodThreshold = parseFloat(e.target.value);
-        ui.nodVal.textContent = config.nodThreshold.toFixed(1);
+        airpods.thresholds.nod = parseFloat(e.target.value);
+        ui.nodVal.textContent = airpods.thresholds.nod.toFixed(1);
       });
       ui.shakeSlider.addEventListener('input', (e) => {
-        config.shakeThreshold = parseFloat(e.target.value);
-        ui.shakeVal.textContent = config.shakeThreshold.toFixed(1);
+        airpods.thresholds.shake = parseFloat(e.target.value);
+        ui.shakeVal.textContent = airpods.thresholds.shake.toFixed(1);
       });
       ui.tapSlider.addEventListener('input', (e) => {
-        config.tapThreshold = parseFloat(e.target.value);
-        ui.tapVal.textContent = config.tapThreshold.toFixed(2);
+        airpods.thresholds.tap = parseFloat(e.target.value);
+        ui.tapVal.textContent = airpods.thresholds.tap.toFixed(2);
       });
 
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' || e.key.toLowerCase() === 'r') {
+        if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        const k = e.key.toLowerCase();
+        if (e.code === 'Space' || k === 'r') {
           e.preventDefault();
-          recenter();
-        } else if (e.key.toLowerCase() === 'h') {
+          airpods.recenter();
+        } else if (k === 'h') {
           document.body.classList.toggle('clean-film');
-        } else if (e.key.toLowerCase() === 'f') {
+        } else if (k === 'f') {
           toggleFullscreen();
         } else if (e.key === '1') {
           triggerNod();
@@ -1561,7 +1410,6 @@
 
       updateStatus();
       requestAnimationFrame(frame);
-    })();
   </script>
 </body>
 </html>

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * AirPods Lab — Reproducible Nano Banana 3 (`gemini-nano-banana-3`) Visual Perception Asset Generator
+ * AirPods Lab: Nano Banana 3 (`gemini-nano-banana-3`) Visual Perception Asset Generator
  *
- * Generates flat 2D gallery images + pixel-aligned Monocular Metric Depth Maps + Camera-Space OpenGL 3D Surface Normal Maps
- * for `apps/nb3-headlamp/` (Flat-2D AirPods Headlamp with real-time 2D screen-space raymarched shadows & relighting).
+ * Generates pixel-aligned monocular metric depth maps and camera-space OpenGL 3D surface normal maps
+ * from each artwork's `color.jpg` under `apps/nb3-headlamp/assets/`.
  *
- * Usage (requires Paid-tier GEMINI_API_KEY and `@google/genai` >= 3.8.0):
+ * Usage (requires a paid-tier GEMINI_API_KEY and `@google/genai`):
  *   npm install --no-save @google/genai
- *   GEMINI_API_KEY="..." node scripts/generate-nb3-headlamp-assets.mjs
+ *   GEMINI_API_KEY="..." node apps/nb3-headlamp/generate-assets.mjs
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ROOT = join(__dirname, '..');
 
 const ARTWORKS = [
   { id: 'owl-plaque', aspectRatio: '3:4', sourceFile: 'color.jpg' },
@@ -26,17 +25,16 @@ const ARTWORKS = [
 
 async function main() {
   if (!process.env.GEMINI_API_KEY) {
-    throw new Error('Set Paid-tier GEMINI_API_KEY before running.');
+    throw new Error('Set GEMINI_API_KEY before running.');
   }
   const { GoogleGenAI } = await import('@google/genai');
-  // Opt in to v1beta for lossless image/png output on dense visual perception maps
   const ai = new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: { apiVersion: 'v1beta', timeout: 300_000 },
   });
 
   for (const art of ARTWORKS) {
-    const dir = join(ROOT, 'apps', 'nb3-headlamp', 'assets', art.id);
+    const dir = join(__dirname, 'assets', art.id);
     mkdirSync(dir, { recursive: true });
     const imgB64 = readFileSync(join(dir, art.sourceFile)).toString('base64');
 
@@ -76,7 +74,7 @@ async function main() {
       writeFileSync(join(dir, 'normal.jpg'), Buffer.from(normals.output_image.data, 'base64'));
     }
   }
-  console.log('✅ All NB3 metric depth & 3D surface normal maps generated.');
+  console.log('Done: generated NB3 depth and normal maps.');
 }
 
 main().catch((err) => {

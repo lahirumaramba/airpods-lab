@@ -8,6 +8,14 @@ WEB_PORT="${AIRPODS_LAB_PORT:-8766}"
 # Optional argument: ./run.sh 3d-targets jumps straight into an app
 TARGET_PATH=""
 if [[ "${1:-}" != "" ]]; then
+  if [[ ! -d "$ROOT_DIR/apps/${1}" ]]; then
+    echo "Unknown app: ${1}" >&2
+    echo "Available apps:" >&2
+    for d in "$ROOT_DIR"/apps/*/; do
+      echo "  - $(basename "$d")" >&2
+    done
+    exit 1
+  fi
   TARGET_PATH="apps/${1}/"
 fi
 TARGET_URL="http://127.0.0.1:${WEB_PORT}/${TARGET_PATH}"

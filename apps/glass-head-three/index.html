@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>AirPods Lab — Glass Head Visualizer (Three.js)</title>
+  <title>Glass Head Visualizer (Three.js) · AirPods Lab</title>
   <style>
     :root {
       --bg: #03050b;
@@ -1059,7 +1059,7 @@
         ui.budLabel.textContent = activeBudCode();
       } else if (airpods.wsConnected) {
         ui.statusDot.className = 'dot wait';
-        ui.statusText.textContent = 'Bridge Connected — Put in AirPods';
+        ui.statusText.textContent = 'Bridge Connected · Put in AirPods';
         ui.budLabel.textContent = 'WAIT';
       } else {
         ui.statusDot.className = 'dot demo';
@@ -1245,6 +1245,7 @@
     });
 
     window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
       const k = e.key.toLowerCase();
       if (e.code === 'Space' || k === 'r') { e.preventDefault(); airpods.recenter(); }
       else if (k === 'h') document.body.classList.toggle('clean-film');

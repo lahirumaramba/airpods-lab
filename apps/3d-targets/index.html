@@ -1609,7 +1609,7 @@
           tz = baseEz * Math.max(0.72, Math.cos(liveYaw * 0.7) * Math.cos(livePitch * 0.7));
         }
       } else if (mode === 'airpods-camera') {
-        // Exact spherical orbit around screen center (0,0,0) at radius R for viral POV phone filming
+        // Exact spherical orbit around screen center (0,0,0) at radius R for phone POV filming
         const R = baseEz;
         const yawAngle = liveYaw * Math.min(1.75, config.gain * 0.75);
         const pitchAngle = livePitch * Math.min(1.65, config.gain * 0.72);
