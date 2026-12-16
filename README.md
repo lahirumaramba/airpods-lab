@@ -6,7 +6,7 @@ Local macOS web experiments that turn Apple AirPods into a 100 Hz 3D motion cont
 
 | App | Description |
 |---|---|
-| [3D Target Range](apps/3d-targets/) | Off-axis 3D portal (inspired by Johnny Chung Lee) with cast shadows, screen-size calibration, nod-to-fire shattering targets, 3D HRTF audio, and opt-in webcam + AirPods 6-DOF hybrid tracking. |
+| [3D Target Range](apps/3d-targets/) | Off-axis 3D portal (inspired by Johnny Chung Lee) with cast shadows, screen-size calibration, nod-to-fire shattering targets, 3D HRTF audio, and opt-in webcam + AirPods 6-DOF hybrid tracking. See [docs/neck-pivot-3d-tracking.md](docs/neck-pivot-3d-tracking.md) for how 3-DOF rotation synthesizes 3D position. |
 | [NB3 Headlamp Shadows](apps/nb3-headlamp/) | Flat 2D WebGL2 relighting shader using pre-baked Nano Banana 3 metric depth and 3D surface normals to cast real-time raymarched shadows from your head angle, with draggable 2D vs. NB3 and X-Ray split views. See [apps/nb3-headlamp/README.md](apps/nb3-headlamp/README.md) for asset details. |
 | [Glass Head (Three.js)](apps/glass-head-three/) | Refractive crystal glass head visualizer with studio reflections, glowing active-earbud indicators, 1:1 head orientation mirroring, and 3D gesture rings. |
 | [Glass Head (WebGL2)](apps/glass-head/) | Zero-dependency custom WebGL2 translucent glass head visualizer with live orientation mirroring and gesture shockwaves. |
