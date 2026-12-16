@@ -2,6 +2,8 @@
 
 Local macOS web experiments that turn Apple AirPods into a 100 Hz 3D motion controller using Apple's read-only `CMHeadphoneMotionManager` API. A single-file Swift menu-bar bridge streams live head orientation and gestures to the browser over `ws://127.0.0.1:8765`. Every app also works with mouse or trackpad controls if you run it without AirPods.
 
+▶ **[Watch the demo video on X](https://x.com/lahiru/status/2132915486069506412)**
+
 ## Experiments
 
 | App | Description |
