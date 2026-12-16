@@ -1,6 +1,6 @@
 # How 3D Head Tracking Works With Rotation-Only AirPods
 
-Apple AirPods Pro expose a 3-DOF IMU through `CMHeadphoneMotionManager` (orientation quaternion, angular velocity, gravity, and linear acceleration)—**not** 3D room position `(X, Y, Z)`.
+Motion-capable Apple AirPods expose a 3-DOF IMU through `CMHeadphoneMotionManager` (orientation quaternion, angular velocity, gravity, and linear acceleration), **not** 3D room position `(X, Y, Z)`.
 
 To create a glasses-free 3D window illusion in [3D Target Range](../apps/3d-targets/), we synthesize a virtual 3D eye position `(EX, EY, EZ)` from head rotation using a **neck-pivot (pendulum arc) model**, then render the scene through an **off-axis asymmetric projection frustum**.
 
@@ -8,7 +8,7 @@ To create a glasses-free 3D window illusion in [3D Target Range](../apps/3d-targ
 
 ## 1. Why Not Integrate Acceleration for Position?
 
-AirPods do report `userAcceleration`, but double-integrating raw IMU acceleration into position (`p = ∬ a dt²`) amplifies tiny sensor bias quadratically—drifting meters off-target within a couple of seconds. Clamping it with a spring-back filter solves drift, but causes the view to snap back to center the moment you stop sliding sideways to peek behind an object.
+AirPods do report `userAcceleration`, but double-integrating raw IMU acceleration into position (`p = ∬ a dt²`) amplifies tiny sensor bias quadratically, drifting meters off-target within a couple of seconds. Clamping it with a spring-back filter solves drift, but causes the view to snap back to center the moment you stop sliding sideways to peek behind an object.
 
 Instead, we map **gravity-referenced orientation** directly to a stable virtual eye coordinate.
 
@@ -28,7 +28,7 @@ const arcDrop  = (1 - Math.cos(liveRoll)) * 0.26 * ezScale;
 
 tx = signX * (rollSin  * 1.18 * gain * ezScale);            // Horizontal eye shift
 ty = signY * (pitchSin * 0.90 * gain * ezScale) - arcDrop;  // Vertical shift + pendulum dip
-tz = baseEz + (depthLean ? pitchSin * 0.55 * ezScale : 0);  // Calibrated viewing distance
+tz = baseEz + (depthLean ? pitchSin * 0.55 * ezScale : 0);  // Viewing distance + pitch depth shift
 ```
 
 - **`sin(roll)` → `EX`:** Tilting/leaning left or right shifts the virtual camera horizontally with zero yaw drift and zero spring-back.
@@ -46,7 +46,7 @@ Two lightweight filters keep the synthetic eye responsive without jitter:
 
 ![Top-down view of an off-axis asymmetric frustum creating forward and reverse parallax on a flat 2D screen](assets/off-axis-frustum.gif)
 
-A normal 3D camera rotates to look around. An **off-axis camera** ([`applyOffAxisCamera()`](../shared/airpods.js)) never rotates—its image plane stays strictly parallel to your flat monitor at `z = 0`, while its frustum edges skew to stay pinned to the physical screen corners:
+A normal 3D camera rotates to look around. An **off-axis camera** ([`applyOffAxisCamera()`](../shared/airpods.js)) never rotates: its image plane stays strictly parallel to your flat monitor at `z = 0`, while its frustum edges skew to stay pinned to the physical screen corners:
 
 ```js
 // From shared/airpods.js (Robert Kooima / Johnny Chung Lee off-axis projection)
@@ -69,10 +69,11 @@ Because the frustum stays locked to `z = 0`:
 
 ## 4. Mode Tradeoffs
 
-| Mode | Sensor Input | How Position Is Computed | Best For |
-|---|---|---|---|
-| **Tilt (Roll+Pitch)** | AirPods IMU only | Neck-pivot arc (`sin(roll)`, `sin(pitch)`) | Pure-AirPods use while keeping eyes locked on screen |
-| **Natural / Turn** | AirPods IMU only | Blends or uses `sin(yaw)` for horizontal sweep | Wide effortless looking around |
-| **Camera Mount** | AirPods IMU only | Spherical orbit on radius `R = baseEz` | Taping one AirPod to a phone/camera for POV filming |
+| Mode | How Position Is Computed | Best For |
+|---|---|---|
+| **Tilt (Roll + Pitch)** | Neck-pivot arc (`sin(roll)`, `sin(pitch)`) | Keeping your eyes locked on the screen while leaning side to side |
+| **Tilt + Turn Blend** | Combines `sin(roll)` and `sin(yaw)` horizontally | Natural leans that mix a slight head turn with shoulder tilt |
+| **Orbit / Turn (Yaw + Pitch)** | Uses `sin(yaw)` and `sin(pitch)` for wider angular sweeps | Effortless wide looking around with small head turns |
+| **Taped to Camera (POV)** | Spherical orbit on radius `R = baseEz` | Taping one AirPod to a phone or camera for POV filming |
 
-> **Tradeoff of rotation-only tracking:** Sliding your head perfectly level sideways without tilting or turning produces almost no orientation change, so pure-AirPods tracking relies on leaning/tilting on an arc (or turning in `Turn` / `Camera Mount` modes).
+> **Tradeoff of rotation-only tracking:** Sliding your head perfectly level sideways without tilting or turning produces almost no orientation change, so rotation-only tracking relies on leaning on an arc (or turning in `Orbit / Turn` and `Taped to Camera (POV)` modes).
